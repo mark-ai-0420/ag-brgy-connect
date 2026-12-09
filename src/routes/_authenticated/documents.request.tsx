@@ -62,7 +62,6 @@ const formSchema = z.object({
   phone: optionalPhPhoneSchema,
   address: z.string().optional(),
   purok: z.string().optional(),
-  barangay: z.string().optional(),
 })
 
 type FormValues = z.infer<typeof formSchema>
@@ -241,7 +240,6 @@ function DocumentRequestRoute() {
       phone: profile?.phone || '',
       address: profile?.address || '',
       purok: profile?.purok || '',
-      barangay: profile?.residence_verified_at ? (verifiedLegacyMarker(profile?.barangay) ?? '') : '',
     },
   })
 
@@ -249,7 +247,7 @@ function DocumentRequestRoute() {
   const currentDocType = form.watch('document_type')
   const currentFullName = form.watch('full_name')
   const currentPurpose = form.watch('purpose')
-  const currentBarangay = form.watch('barangay')
+  const residenceVerified = Boolean(profile?.residence_verified_at && verifiedLegacyMarker(profile?.barangay))
 
   const selectedDocConfig = useMemo(() => {
     return DOCUMENT_TYPES.find((d) => d.id === currentDocType) || DOCUMENT_TYPES[0]
@@ -279,7 +277,6 @@ function DocumentRequestRoute() {
       form.setValue('phone', profile.phone || '')
       form.setValue('address', profile.address || '')
       form.setValue('purok', profile.purok || '')
-      form.setValue('barangay', profile.residence_verified_at ? (verifiedLegacyMarker(profile.barangay) ?? '') : '')
       toast.success('Resident profile information restored.')
     }
   }
@@ -363,7 +360,7 @@ function DocumentRequestRoute() {
             </div>
             <div className="min-w-0">
               <p className="text-xs sm:text-sm font-bold tracking-tight text-emerald-950 dark:text-emerald-100">
-                Resident Profile Connected &amp; Verified
+                {residenceVerified ? 'Resident profile connected and verified' : 'Residence not verified'}
               </p>
               <p className="text-xs text-emerald-700 dark:text-emerald-300 truncate">
                 Pre-populated from {profile?.full_name || 'your official record'} • {profile?.residence_verified_at && verifiedLegacyMarker(profile?.barangay) === 'daine_2' ? 'Barangay Daine 2' : profile?.residence_verified_at && verifiedLegacyMarker(profile?.barangay) === 'daine_1' ? 'Barangay Daine 1' : 'Residence not verified'}

@@ -1,7 +1,7 @@
 import { createFileRoute, Link, notFound } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import { getAuthSession } from '#/server/auth'
-import { complaintPhotoObjectName, queueLabel } from '#/server/routing'
+import { blotterDocket, complaintPhotoObjectName, queueLabel } from '#/server/routing'
 import { createSupabaseServerClient } from '#/lib/supabase.server'
 import { StatusBadge } from '#/components/common/StatusBadge'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '#/components/ui/card'
@@ -154,7 +154,7 @@ function ComplaintDetailPage() {
   const isHearing = complaint.status.toLowerCase() === 'scheduled_hearing'
   const isResolved = complaint.status.toLowerCase() === 'resolved'
 
-  const docketNumber = `BLOTTER-${complaint.barangay === 'daine_2' ? 'D2' : 'D1'}-${complaint.id.slice(0, 8).toUpperCase()}`
+  const docketNumber = blotterDocket(complaint.service_barangay_id, complaint.id)
 
   const handlePrint = () => {
     window.print()

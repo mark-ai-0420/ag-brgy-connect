@@ -2,7 +2,7 @@ import { createFileRoute, useRouter } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import { createSupabaseServerClient } from '#/lib/supabase.server'
 import { getAuthSession, assertAdminScope, assertAdmin } from '#/server/auth'
-import { DAINE_I, DAINE_II, queueLabel, TRANSFER_RULE } from '#/server/routing'
+import { DAINE_I, DAINE_II, blotterDocket, queueLabel, summonsLetterhead, TRANSFER_RULE } from '#/server/routing'
 import { useState, useMemo, useRef, type MouseEvent } from 'react'
 import { format } from 'date-fns'
 import { toast } from 'sonner'
@@ -146,7 +146,12 @@ const getAdminComplaints = createServerFn({ method: 'GET' }).handler(async () =>
   const supabase = createSupabaseServerClient()
 
   if (adminScope === 'both') {
-    return { complaints: [], adminScope }
+    const { data: holds } = await supabase.rpc('list_routing_holds')
+    return {
+      complaints: [],
+      adminScope,
+      holds: (holds ?? []).filter((row: { record_kind?: string }) => row.record_kind === 'complaint'),
+    }
   }
 
   let query = supabase
@@ -367,13 +372,12 @@ function SummonsModal({ complaint, open, onOpenChange }: SummonsModalProps) {
 
   if (!complaint) return null
 
-  const docketNumber = `BLOTTER-${complaint.barangay === 'daine_2' ? 'D2' : 'D1'}-${complaint.id.slice(0, 8).toUpperCase()}`
+  const docketNumber = blotterDocket(complaint.service_barangay_id, complaint.id)
   const complainantName = complaint.is_anonymous
     ? 'Verified Citizen (Anonymous / Confidential Record)'
     : complaint.profiles?.full_name || 'Complainant'
 
-  const barangayTitle =
-    complaint.barangay === 'daine_2' ? 'BARANGAY DAINE 2' : 'BARANGAY DAINE 1'
+  const barangayTitle = summonsLetterhead(complaint.service_barangay_id)
 
   const formattedHearingDate = hearingDate
     ? format(new Date(hearingDate), 'EEEE, MMMM d, yyyy')
@@ -730,7 +734,7 @@ function HearingSchedulerModal({
             <div>
               <DialogTitle className="text-lg font-bold">Schedule Mediation Hearing</DialogTitle>
               <DialogDescription className="font-mono text-xs">
-                BLOTTER-{complaint.barangay === 'daine_2' ? 'D2' : 'D1'}-{complaint.id.slice(0, 8).toUpperCase()} • {complaint.title}
+                {blotterDocket(complaint.service_barangay_id, complaint.id)} • {complaint.title}
               </DialogDescription>
             </div>
           </div>
@@ -936,7 +940,7 @@ function CaseNotesLoggerModal({
                 Lupon Tagapamayapa Case Notes & Minutes Logger
               </DialogTitle>
               <DialogDescription className="font-mono text-xs">
-                BLOTTER-{complaint.barangay === 'daine_2' ? 'D2' : 'D1'}-{complaint.id.slice(0, 8).toUpperCase()} • {complaint.title}
+                {blotterDocket(complaint.service_barangay_id, complaint.id)} • {complaint.title}
               </DialogDescription>
             </div>
           </div>
@@ -1124,7 +1128,7 @@ function AdminComplaintsRoute() {
       })
 
       toast.success(
-        `Case BLOTTER-${complaint.barangay === 'daine_2' ? 'D2' : 'D1'}-${complaint.id.slice(0, 8).toUpperCase()} updated to "${STATUS_CONFIG[newStatus].label}"`
+        `Case ${blotterDocket(complaint.service_barangay_id, complaint.id)} updated to "${STATUS_CONFIG[newStatus].label}"`
       )
       router.invalidate()
     } catch (err: any) {
@@ -1149,7 +1153,7 @@ function AdminComplaintsRoute() {
 
       // Search query (docket, title, complainant, category, location, description)
       if (q) {
-        const docketNo = `blotter-${c.barangay === 'daine_2' ? 'd2' : 'd1'}-${c.id.slice(0, 8)}`.toLowerCase()
+        const docketNo = blotterDocket(c.service_barangay_id, c.id).toLowerCase()
         const matchesDocket = docketNo.includes(q)
         const matchesTitle = c.title?.toLowerCase().includes(q)
         const matchesComplainant = c.profiles?.full_name?.toLowerCase().includes(q)
@@ -1217,7 +1221,11 @@ function AdminComplaintsRoute() {
                     <span>Held {hold.record_id}</span>
                     <span className="text-muted-foreground">{hold.reason}</span>
                     {destinations.map((to) => (
-                      <button key={to} type="button" className="min-h-[44px] px-3 rounded-md border" onClick={() => transferHeldComplaint({ data: { id: hold.record_id, to } }).then(() => router.invalidate())}>
+                      <button key={to} type="button" className="min-h-[44px] px-3 rounded-md border" onClick={() => {
+                        transferHeldComplaint({ data: { id: hold.record_id, to } })
+                          .then(() => router.invalidate())
+                          .catch((error: { message?: string }) => toast.error(error?.message || 'Handoff failed'))
+                      }}>
                         {hold.authority_barangay_id ? 'Hand off to the other barangay' : to === DAINE_I ? 'Assign Daine I review' : 'Assign Daine II review'}
                       </button>
                     ))}
@@ -1484,7 +1492,7 @@ function AdminComplaintsRoute() {
                   </TableRow>
                 ) : (
                   filteredComplaints.map((complaint: any) => {
-                    const docketNo = `BLOTTER-${complaint.barangay === 'daine_2' ? 'D2' : 'D1'}-${complaint.id.slice(0, 8).toUpperCase()}`
+                    const docketNo = blotterDocket(complaint.service_barangay_id, complaint.id)
                     const isBusy = isUpdatingFast === complaint.id
 
                     return (
@@ -1573,6 +1581,24 @@ function AdminComplaintsRoute() {
                         {/* Lupon Actions (Min 44px touch targets) */}
                         <TableCell className="align-top py-3.5 text-right pr-6">
                           <div className="flex items-center justify-end gap-2 flex-wrap">
+                            {complaint.routing_status === 'venue_review'
+                              && complaint.service_barangay_id
+                              && complaint.status !== 'resolved'
+                              && complaint.status !== 'dismissed' && (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                className="min-h-[44px] px-3 font-semibold text-xs"
+                                onClick={() => {
+                                  const to = complaint.service_barangay_id === DAINE_I ? DAINE_II : DAINE_I
+                                  transferHeldComplaint({ data: { id: complaint.id, to } })
+                                    .then(() => router.invalidate())
+                                    .catch((error: { message?: string }) => toast.error(error?.message || 'Handoff failed'))
+                                }}
+                              >
+                                Hand off to the other barangay
+                              </Button>
+                            )}
                             {/* Generate Summons Notice (Patawag) */}
                             <Button
                               type="button"

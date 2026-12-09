@@ -373,7 +373,6 @@ function VerifyRoute() {
                     </p>
                   </div>
 
-                  {/* Purpose */}
                   {/* Digital Signature Hash */}
                   <div className="sm:col-span-2 space-y-1 pt-1 border-t border-border/50">
                     <span className="text-xs font-black uppercase tracking-wider text-muted-foreground flex items-center gap-1">

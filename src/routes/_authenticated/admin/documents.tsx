@@ -665,12 +665,16 @@ function AdminDocumentsRoute() {
           </p>
           {holds.length > 0 && (
             <div className="mt-3 space-y-2">
-              {holds.map((hold: { record_id: string; reason: string; authority_barangay_id?: string | null }) => (
+              {holds.map((hold: { record_id: string; reason: string; authority_barangay_id?: string | null; resident_name?: string | null; residence_marker?: string | null }) => (
                 <div key={hold.record_id} className="flex flex-wrap items-center gap-2 text-xs">
-                  <span>Held {hold.record_id}</span>
+                  <span>Held {hold.resident_name || 'Resident'} · {hold.residence_marker || 'marker not verified'}</span>
                   <span className="text-muted-foreground">{hold.reason}</span>
                   {hold.authority_barangay_id ? (
-                    <button type="button" className="min-h-[44px] px-3 rounded-md border" onClick={() => releaseHeldClearance({ data: { id: hold.record_id } }).then(() => router.invalidate())}>Verify residence and release</button>
+                    <button type="button" className="min-h-[44px] px-3 rounded-md border" onClick={() => {
+                      releaseHeldClearance({ data: { id: hold.record_id } })
+                        .then(() => router.invalidate())
+                        .catch((error: { message?: string }) => toast.error(error?.message || 'Release failed'))
+                    }}>Verify residence and release</button>
                   ) : (
                     <span>Residence is not a verified marker. This request stays held.</span>
                   )}

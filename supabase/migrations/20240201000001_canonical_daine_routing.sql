@@ -383,6 +383,11 @@ BEGIN
   ELSE
     NEW.barangay := OLD.barangay;
     NEW.control_number := OLD.control_number;
+    -- A held row may have no stored issuer. Release fills it from the locked residence.
+    IF OLD.barangay IS NULL AND residence IS NOT NULL THEN
+      issuer := residence;
+      NEW.barangay := private.legacy_marker_for(residence);
+    END IF;
     NEW.barangay_id := issuer;
   END IF;
 
@@ -625,7 +630,15 @@ BEGIN
       FROM public.routing_events later
       WHERE later.record_kind = p_kind
         AND later.record_id = p_id
-        AND later.event_kind = 'transfer'
+        AND later.event_kind IN ('transfer', 'status')
+    )
+    AND NOT EXISTS (
+      SELECT 1
+      FROM public.routing_events intake
+      WHERE intake.record_kind = p_kind
+        AND intake.record_id = p_id
+        AND intake.event_kind = 'assignment'
+        AND intake.rule NOT LIKE 'backfill:%'
     );
   IF NOT FOUND THEN
     RETURN;
@@ -640,7 +653,7 @@ BEGIN
         routing_status = 'unreconciled',
         routing_rule = NULL
     WHERE id = p_id
-      AND routing_status = 'canonical'
+      AND routing_status IN ('canonical', 'venue_review', 'held')
       AND routing_rule = substr(backfill_rule, 10)
       AND service_barangay_id IS NOT DISTINCT FROM backfill_to;
   ELSE
@@ -650,7 +663,7 @@ BEGIN
         routing_status = 'unreconciled',
         routing_rule = NULL
     WHERE id = p_id
-      AND routing_status = 'canonical'
+      AND routing_status IN ('canonical', 'venue_review', 'held')
       AND routing_rule = substr(backfill_rule, 10)
       AND queue_barangay_id IS NOT DISTINCT FROM backfill_to;
   END IF;
@@ -734,7 +747,23 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION 'record not found';
   END IF;
-  IF p_kind = 'clearance' AND routing_status = 'held' THEN
+  IF p_kind = 'complaint' AND from_status IN ('resolved', 'dismissed') THEN
+    RAISE EXCEPTION 'terminal status cannot change';
+  END IF;
+  IF p_kind = 'clearance' AND from_status IN ('completed', 'rejected') THEN
+    RAISE EXCEPTION 'terminal status cannot change';
+  END IF;
+  IF p_kind = 'clearance' AND routing_status IS DISTINCT FROM 'canonical' THEN
+    RAISE EXCEPTION 'verify residence before release';
+  END IF;
+  IF p_kind = 'clearance' AND NOT EXISTS (
+    SELECT 1
+    FROM public.document_requests d
+    JOIN public.profiles p ON p.id = d.requester_id
+    WHERE d.id = p_id
+      AND p.residence_verified_at IS NOT NULL
+      AND private.resolve_verified_barangay(p.barangay) IS NOT NULL
+  ) THEN
     RAISE EXCEPTION 'verify residence before release';
   END IF;
   authority := CASE
@@ -807,7 +836,9 @@ RETURNS TABLE (
   reason TEXT,
   legacy_marker TEXT,
   created_at TIMESTAMPTZ,
-  authority_barangay_id UUID
+  authority_barangay_id UUID,
+  resident_name TEXT,
+  residence_marker TEXT
 )
 LANGUAGE plpgsql
 STABLE
@@ -826,14 +857,30 @@ BEGIN
     h.reason,
     h.legacy_marker,
     h.created_at,
-    private.resolve_verified_barangay(h.legacy_marker)
+    CASE
+      WHEN h.record_kind = 'clearance' THEN private.resolve_verified_barangay(p.barangay)
+      ELSE private.resolve_verified_barangay(h.legacy_marker)
+    END,
+    CASE WHEN h.record_kind = 'clearance' THEN p.full_name ELSE NULL END,
+    CASE WHEN h.record_kind = 'clearance' THEN p.barangay ELSE h.legacy_marker END
   FROM public.routing_holds h
+  LEFT JOIN public.document_requests d
+    ON h.record_kind = 'clearance'
+   AND d.id = h.record_id
+  LEFT JOIN public.profiles p ON p.id = d.requester_id
   WHERE (
-      private.resolve_verified_barangay(h.legacy_marker) IS NOT NULL
+      h.record_kind = 'clearance'
+      AND private.resolve_verified_barangay(p.barangay) IS NOT NULL
+      AND private.has_service('secretary', private.resolve_verified_barangay(p.barangay))
+    )
+    OR (
+      h.record_kind = 'complaint'
+      AND private.resolve_verified_barangay(h.legacy_marker) IS NOT NULL
       AND private.has_service('venue_review', private.resolve_verified_barangay(h.legacy_marker))
     )
     OR (
-      private.resolve_verified_barangay(h.legacy_marker) IS NULL
+      h.record_kind = 'complaint'
+      AND private.resolve_verified_barangay(h.legacy_marker) IS NULL
       AND private.has_unassigned_review()
     )
   ORDER BY h.created_at;
@@ -1205,9 +1252,11 @@ SECURITY DEFINER
 SET search_path = private, public, pg_temp
 AS $$
 BEGIN
-  IF NEW.bucket_id = 'complaint-photos'
-     AND left(OLD.name, 36) IS DISTINCT FROM left(NEW.name, 36) THEN
-    RAISE EXCEPTION 'forbidden';
+  IF OLD.bucket_id = 'complaint-photos' OR NEW.bucket_id = 'complaint-photos' THEN
+    IF OLD.bucket_id IS DISTINCT FROM NEW.bucket_id
+       OR left(OLD.name, 37) IS DISTINCT FROM left(NEW.name, 37) THEN
+      RAISE EXCEPTION 'forbidden';
+    END IF;
   END IF;
   RETURN NEW;
 END;
@@ -1248,11 +1297,19 @@ SECURITY DEFINER
 SET search_path = private, public, pg_temp
 AS $$
 DECLARE
-  uid UUID := COALESCE(NEW.user_id, OLD.user_id);
+  uid UUID;
 BEGIN
-  DELETE FROM public.service_memberships WHERE user_id = uid;
-  IF TG_OP = 'DELETE' OR NEW.role::text NOT IN ('admin', 'moderator') THEN
-    RETURN COALESCE(NEW, OLD);
+  IF TG_OP = 'DELETE' THEN
+    DELETE FROM public.service_memberships WHERE user_id = OLD.user_id;
+    RETURN OLD;
+  END IF;
+  uid := NEW.user_id;
+  DELETE FROM public.service_memberships WHERE user_id = NEW.user_id;
+  IF TG_OP = 'UPDATE' AND OLD.user_id IS DISTINCT FROM NEW.user_id THEN
+    DELETE FROM public.service_memberships WHERE user_id = OLD.user_id;
+  END IF;
+  IF NEW.role::text NOT IN ('admin', 'moderator') THEN
+    RETURN NEW;
   END IF;
 
   INSERT INTO public.service_memberships (user_id, barangay_id, service, role)
@@ -1288,7 +1345,10 @@ SECURITY DEFINER
 SET search_path = private, public, pg_temp
 AS $$
 BEGIN
-  IF TG_OP = 'UPDATE' AND NEW.barangay IS NOT DISTINCT FROM OLD.barangay THEN
+  IF TG_OP = 'UPDATE'
+     AND private.resolve_verified_barangay(NEW.barangay) IS NOT NULL
+     AND private.resolve_verified_barangay(NEW.barangay)
+         IS NOT DISTINCT FROM private.resolve_verified_barangay(OLD.barangay) THEN
     IF current_setting('private.residence_verify', true) IS DISTINCT FROM 'on' THEN
       NEW.residence_verified_at := OLD.residence_verified_at;
     END IF;
@@ -1319,13 +1379,12 @@ BEGIN
   IF current_user NOT IN ('anon', 'authenticated') THEN
     RETURN NEW;
   END IF;
-  IF TG_OP = 'UPDATE' AND EXISTS (
-    SELECT 1
-    FROM public.service_memberships m
-    WHERE m.user_id = auth.uid()
-      AND m.barangay_id = OLD.service_barangay_id
-      AND m.service IN ('complaint_triage', 'venue_review')
-  ) THEN
+  IF TG_OP = 'UPDATE'
+     AND OLD.routing_status IN ('canonical', 'venue_review')
+     AND (
+       (OLD.routing_status = 'canonical' AND private.has_service('complaint_triage', OLD.service_barangay_id))
+       OR (OLD.routing_status = 'venue_review' AND private.has_service('venue_review', OLD.service_barangay_id))
+     ) THEN
     staff := true;
   END IF;
   IF NOT staff THEN
@@ -1353,17 +1412,14 @@ BEGIN
   IF current_user NOT IN ('anon', 'authenticated') THEN
     RETURN NEW;
   END IF;
-  IF TG_OP = 'UPDATE' AND EXISTS (
-    SELECT 1
-    FROM public.service_memberships m
-    WHERE m.user_id = auth.uid()
-      AND m.barangay_id = OLD.queue_barangay_id
-      AND m.service = 'secretary'
-  ) THEN
+  IF TG_OP = 'UPDATE'
+     AND OLD.routing_status = 'canonical'
+     AND private.has_service('secretary', OLD.queue_barangay_id) THEN
     staff := true;
   END IF;
   IF NOT staff THEN
     NEW.status := CASE WHEN TG_OP = 'INSERT' THEN 'pending' ELSE OLD.status END;
+    NEW.notes := CASE WHEN TG_OP = 'INSERT' THEN NULL ELSE OLD.notes END;
     NEW.control_number := CASE WHEN TG_OP = 'INSERT' THEN NULL ELSE OLD.control_number END;
   ELSIF TG_OP = 'UPDATE'
         AND OLD.status IN ('completed', 'rejected')
@@ -1429,6 +1485,7 @@ DECLARE
   marker TEXT;
   place UUID;
   current_status TEXT;
+  updated_count INTEGER;
 BEGIN
   SELECT d.requester_id, d.routing_status
   INTO requester, current_status
@@ -1460,7 +1517,22 @@ BEGIN
   SET updated_at = timezone('utc', now())
   WHERE id = p_id
     AND routing_status = 'held';
+  GET DIAGNOSTICS updated_count = ROW_COUNT;
   PERFORM set_config('private.routing_write', '', true);
+  IF updated_count <> 1 THEN
+    RAISE EXCEPTION 'only a held clearance can be released';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1
+    FROM public.document_requests d
+    WHERE d.id = p_id
+      AND d.routing_status = 'canonical'
+      AND d.queue_barangay_id = place
+      AND d.issuer_barangay_id IS NOT NULL
+      AND d.barangay IS NOT NULL
+  ) THEN
+    RAISE EXCEPTION 'release did not verify residence';
+  END IF;
   INSERT INTO public.routing_events (
     record_kind, record_id, event_kind, to_barangay_id, to_status, rule, actor_id
   )
@@ -1530,12 +1602,6 @@ BEGIN
   IF public.get_user_role(auth.uid())::text = 'super_admin' THEN
     RETURN COALESCE(NEW, OLD);
   END IF;
-  IF TG_OP = 'UPDATE'
-     AND NEW.role IS NOT DISTINCT FROM OLD.role
-     AND NEW.barangay IS NOT DISTINCT FROM OLD.barangay
-     AND NEW.barangay_id IS NOT DISTINCT FROM OLD.barangay_id THEN
-    RETURN NEW;
-  END IF;
   RAISE EXCEPTION 'forbidden';
 END;
 $$;
@@ -1561,3 +1627,20 @@ GRANT EXECUTE ON FUNCTION public.refresh_clearance_routing(UUID) TO authenticate
 GRANT EXECUTE ON FUNCTION public.grant_unassigned_review(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.revoke_unassigned_review(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION private.has_unassigned_review() TO authenticated;
+
+-- The status notice is BEFORE UPDATE and must see the guarded status, not the forged one.
+DROP TRIGGER IF EXISTS tr_document_status_notification ON public.document_requests;
+CREATE TRIGGER tr_notify_document_status
+  BEFORE INSERT OR UPDATE ON public.document_requests
+  FOR EACH ROW
+  EXECUTE FUNCTION public.handle_document_status_notification();
+
+DROP TRIGGER IF EXISTS tr_sync_tenant_complaints ON public.complaints;
+DROP TRIGGER IF EXISTS tr_sync_tenant_doc_requests ON public.document_requests;
+
+DROP POLICY IF EXISTS "Admins can manage user roles" ON public.user_roles;
+CREATE POLICY "Super admins can manage user roles"
+  ON public.user_roles
+  FOR ALL
+  USING (public.get_user_role(auth.uid()) = 'super_admin')
+  WITH CHECK (public.get_user_role(auth.uid()) = 'super_admin');

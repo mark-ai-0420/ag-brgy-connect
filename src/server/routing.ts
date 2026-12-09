@@ -45,13 +45,28 @@ export function historicIssuerLabel(marker: string | null | undefined, verifiedN
   return 'Issuer not verified'
 }
 
+export function blotterDocket(serviceBarangayId: string | null | undefined, id: string): string {
+  const prefix = serviceBarangayId === DAINE_II ? 'D2' : serviceBarangayId === DAINE_I ? 'D1' : 'HELD'
+  return `BLOTTER-${prefix}-${id.slice(0, 8).toUpperCase()}`
+}
+
+export function summonsLetterhead(serviceBarangayId: string | null | undefined): string {
+  if (serviceBarangayId === DAINE_II) return 'BARANGAY DAINE 2'
+  if (serviceBarangayId === DAINE_I) return 'BARANGAY DAINE 1'
+  return 'BARANGAY HELD FOR REVIEW'
+}
+
 export function complaintPhotoObjectName(stored: string | null | undefined): string | null {
   if (!stored) return null
-  const marker = 'complaint-photos/'
-  const index = stored.indexOf(marker)
-  if (index >= 0) {
-    return decodeURIComponent(stored.slice(index + marker.length).split('?')[0])
+  try {
+    const marker = 'complaint-photos/'
+    const index = stored.indexOf(marker)
+    if (index >= 0) {
+      return decodeURIComponent(stored.slice(index + marker.length).split('?')[0])
+    }
+    if (!stored.includes('://')) return stored
+    return null
+  } catch {
+    return null
   }
-  if (!stored.includes('://')) return stored
-  return null
 }

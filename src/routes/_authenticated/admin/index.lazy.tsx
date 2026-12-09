@@ -190,7 +190,7 @@ function AdminDashboardRoute() {
             >
               <Link to="/admin/complaints">
                 <ShieldAlert className="mr-2 h-4 w-4 text-red-600" />
-                Blotter Queue ({stats.pendingComplaints})
+                Blotter Queue ({countText(stats.pendingComplaints)})
               </Link>
             </Button>
             <Button
@@ -199,7 +199,7 @@ function AdminDashboardRoute() {
             >
               <Link to="/admin/documents">
                 <FileText className="mr-2 h-4 w-4" />
-                Process Documents ({stats.pendingDocRequests})
+                Process Documents ({countText(stats.pendingDocRequests)})
               </Link>
             </Button>
           </div>
