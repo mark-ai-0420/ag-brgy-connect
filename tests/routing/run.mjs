@@ -402,12 +402,19 @@ async function freshChecks(client) {
   )
   assert(venueRestore.rows[0].n === 1, 'restore did not record the venue-review undo')
   await client.query(`SELECT private.reconcile_daine_routing()`)
+  const reconciledBackfill = await client.query(
+    `SELECT routing_status, service_barangay_id::text, barangay FROM public.complaints WHERE id = $1`,
+    [backfillOnly.rows[0].id]
+  )
+  assert(reconciledBackfill.rows[0].routing_status === 'venue_review', 'reconcile did not return the restored dispute to venue review')
+  assert(reconciledBackfill.rows[0].service_barangay_id === DAINE_I, 'reconcile assigned the restored dispute to the wrong barangay')
+  assert(reconciledBackfill.rows[0].barangay === 'daine_1', 'reconcile changed the restored dispute marker')
   const again = await client.query(
     `SELECT residence_barangay_id::text, routing_status, barangay FROM public.document_requests WHERE id = $1`,
     [beforeRestore.rows[0].id]
   )
-  assert(again.rows[0].routing_status === 'canonical', 'reconcile did not assign the verified residence again')
-  assert(again.rows[0].residence_barangay_id === DAINE_I, 'reconcile assigned the wrong barangay')
+  assert(again.rows[0].routing_status === 'canonical', 'reconcile changed a live intake that was not restored')
+  assert(again.rows[0].residence_barangay_id === DAINE_I, 'reconcile changed the live intake residence')
   assert(again.rows[0].barangay === beforeRestore.rows[0].barangay, 'reconcile changed the issuer text')
   const intakeStillThere = await client.query(
     `SELECT count(*)::int AS n FROM public.routing_events
@@ -894,6 +901,43 @@ async function forwardChecks(client) {
   )
   assert(historicPrivate.rows[0].barangay == null, 'forward public lookup returned an unverified marker')
   assert(historicPrivate.rows[0].barangay_name == null, 'forward public lookup named an unverified issuer')
+  await client.query(`UPDATE public.profiles SET barangay = 'daine_1' WHERE id = $1`, [ambiguousUser])
+  const daineISecretary = 'a1000000-0000-0000-0000-000000000002'
+  const daineIiSecretary = 'a1000000-0000-0000-0000-000000000003'
+  let otherRelease = ''
+  try {
+    await asUser(client, daineIiSecretary, 'authenticated', async () => {
+      await client.query(`SELECT public.refresh_clearance_routing($1)`, [clearance.rows[0].id])
+    }, true)
+  } catch (error) {
+    otherRelease = error.message
+  }
+  assert(otherRelease.includes('forbidden'), 'another secretary released a historic held clearance')
+  await asUser(client, daineISecretary, 'authenticated', async () => {
+    await client.query(`SELECT public.refresh_clearance_routing($1)`, [clearance.rows[0].id])
+  }, true)
+  const releasedHistoric = await client.query(
+    `SELECT barangay, control_number, routing_status, queue_barangay_id::text,
+            residence_barangay_id::text, issuer_barangay_id::text
+     FROM public.document_requests WHERE id = $1`,
+    [clearance.rows[0].id]
+  )
+  assert(releasedHistoric.rows[0].routing_status === 'canonical', 'historic held clearance was not released')
+  assert(releasedHistoric.rows[0].queue_barangay_id === DAINE_I, 'historic release used the wrong secretary queue')
+  assert(releasedHistoric.rows[0].residence_barangay_id === DAINE_I, 'historic release did not follow verified residence')
+  assert(releasedHistoric.rows[0].barangay === 'Historic Issuer', 'historic release rewrote the stored issuer text')
+  assert(releasedHistoric.rows[0].control_number === 'KEEP-CTRL', 'historic release changed the control number')
+  assert(releasedHistoric.rows[0].issuer_barangay_id == null, 'historic release invented an issuer id')
+  const historicHold = await client.query(
+    `SELECT count(*)::int AS n FROM public.routing_holds WHERE record_id = $1`,
+    [clearance.rows[0].id]
+  )
+  assert(historicHold.rows[0].n === 0, 'historic release left the hold')
+  const stillPrivate = await client.query(
+    `SELECT barangay, barangay_name, issuer_verified FROM public.get_verified_document('KEEP-CTRL')`
+  )
+  assert(stillPrivate.rows[0].issuer_verified === false, 'historic release verified the old issuer text')
+  assert(stillPrivate.rows[0].barangay_name == null, 'historic release published the old issuer text')
   await client.query(`SELECT private.restore_routing_assignment('complaint', $1)`, [verified.rows[0].id])
   const restoredForward = await client.query(
     `SELECT barangay, routing_status FROM public.complaints WHERE id = $1`,

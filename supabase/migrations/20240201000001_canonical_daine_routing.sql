@@ -1485,10 +1485,11 @@ DECLARE
   marker TEXT;
   place UUID;
   current_status TEXT;
+  old_barangay TEXT;
   updated_count INTEGER;
 BEGIN
-  SELECT d.requester_id, d.routing_status
-  INTO requester, current_status
+  SELECT d.requester_id, d.routing_status, d.barangay
+  INTO requester, current_status, old_barangay
   FROM public.document_requests d
   WHERE d.id = p_id
   FOR UPDATE;
@@ -1522,14 +1523,20 @@ BEGIN
   IF updated_count <> 1 THEN
     RAISE EXCEPTION 'only a held clearance can be released';
   END IF;
+  -- Stored historic issuer text is not a verified issuer id. A blank marker
+  -- must be filled from residence; text that was already stored stays as written.
   IF NOT EXISTS (
     SELECT 1
     FROM public.document_requests d
     WHERE d.id = p_id
       AND d.routing_status = 'canonical'
       AND d.queue_barangay_id = place
-      AND d.issuer_barangay_id IS NOT NULL
+      AND d.residence_barangay_id = place
       AND d.barangay IS NOT NULL
+      AND (
+        old_barangay IS NOT NULL
+        OR d.issuer_barangay_id = place
+      )
   ) THEN
     RAISE EXCEPTION 'release did not verify residence';
   END IF;
