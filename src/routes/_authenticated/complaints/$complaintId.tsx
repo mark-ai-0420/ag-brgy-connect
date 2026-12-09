@@ -41,7 +41,7 @@ const getComplaintDetail = createServerFn({ method: 'GET' })
 
     const supabase = createSupabaseServerClient()
 
-    // Fetch user role to allow admins/moderators to view all complaints
+    // Staff visibility follows queue membership. This read does not widen it.
     const { data: roleData } = await supabase
       .from('user_roles')
       .select('role')
@@ -64,10 +64,15 @@ const getComplaintDetail = createServerFn({ method: 'GET' })
     }
 
     const objectName = complaintPhotoObjectName(data.photo_url)
-    if (objectName) {
-      const signed = await supabase.storage.from('complaint-photos').createSignedUrl(objectName, 60)
-      data.photo_url = signed.data?.signedUrl ?? null
-    } else if (data.photo_url) {
+    const boundToComplaint = Boolean(objectName && objectName.startsWith(`${data.id}-`))
+    if (boundToComplaint && objectName) {
+      try {
+        const signed = await supabase.storage.from('complaint-photos').createSignedUrl(objectName, 60)
+        data.photo_url = signed.error ? null : signed.data?.signedUrl ?? null
+      } catch {
+        data.photo_url = null
+      }
+    } else {
       data.photo_url = null
     }
 

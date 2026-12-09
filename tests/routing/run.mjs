@@ -174,16 +174,18 @@ async function freshChecks(client) {
   await client.query('BEGIN')
   await client.query(`SAVEPOINT before_failed_status`)
   let failed = false
+  let failureMessage = ''
   try {
     await client.query(`ALTER TABLE public.routing_events ADD CONSTRAINT routing_test_block CHECK (to_status IS DISTINCT FROM 'resolved')`)
     await client.query(`UPDATE public.complaints SET status = 'resolved' WHERE id = $1`, [complaintId])
-  } catch {
+  } catch (error) {
     failed = true
+    failureMessage = String(error)
     await client.query(`ROLLBACK TO SAVEPOINT before_failed_status`)
   }
   const afterFailure = await client.query(`SELECT status FROM public.complaints WHERE id = $1`, [complaintId])
   await client.query('ROLLBACK')
-  assert(failed, 'a rejected status event did not reject the status change')
+  assert(failed && failureMessage.includes('routing_test_block'), 'a rejected status event did not reject the status change')
   assert(afterFailure.rows[0].status === 'investigating', 'status changed even though the event was rejected')
 
   const dispute = await client.query(
@@ -345,17 +347,36 @@ async function freshChecks(client) {
   assert(bucket.rows[0].public === false, 'complaint photo bucket is public')
 
   const beforeRestore = await client.query(
-    `SELECT id::text, barangay, control_number FROM public.document_requests WHERE control_number = 'RES-DAINE-I'`
+    `SELECT id::text, barangay, control_number, queue_barangay_id::text, routing_rule, routing_status
+     FROM public.document_requests WHERE control_number = 'RES-DAINE-I'`
+  )
+  await client.query(`SELECT private.restore_routing_assignment('clearance', $1)`, [beforeRestore.rows[0].id])
+  const untouched = await client.query(
+    `SELECT routing_status FROM public.document_requests WHERE id = $1`,
+    [beforeRestore.rows[0].id]
+  )
+  assert(untouched.rows[0].routing_status === 'canonical', 'restore changed a row that had no backfill assignment')
+  const noFalseRestore = await client.query(
+    `SELECT count(*)::int AS n FROM public.routing_events
+     WHERE record_id = $1 AND event_kind = 'restore'`,
+    [beforeRestore.rows[0].id]
+  )
+  assert(noFalseRestore.rows[0].n === 0, 'restore logged an event for an intake row')
+  await client.query(
+    `INSERT INTO public.routing_events (record_kind, record_id, event_kind, to_barangay_id, rule)
+     VALUES ('clearance', $1, 'assignment', $2, $3)`,
+    [beforeRestore.rows[0].id, beforeRestore.rows[0].queue_barangay_id, `backfill:${beforeRestore.rows[0].routing_rule}`]
   )
   await client.query(`SELECT private.restore_routing_assignment('clearance', $1)`, [beforeRestore.rows[0].id])
   const restored = await client.query(
-    `SELECT barangay, control_number, routing_status, residence_barangay_id::text
+    `SELECT barangay, control_number, routing_status, issuer_barangay_id::text
      FROM public.document_requests WHERE id = $1`,
     [beforeRestore.rows[0].id]
   )
   assert(restored.rows[0].barangay === beforeRestore.rows[0].barangay, 'restore changed the issuer text')
   assert(restored.rows[0].control_number === 'RES-DAINE-I', 'restore changed the control number')
-  assert(restored.rows[0].routing_status === 'unreconciled', 'restore did not clear the assignment')
+  assert(restored.rows[0].issuer_barangay_id != null, 'restore cleared the historic issuer')
+  assert(restored.rows[0].routing_status === 'unreconciled', 'restore did not clear the unchanged backfill assignment')
   await client.query(`SELECT private.reconcile_daine_routing()`)
   const again = await client.query(
     `SELECT residence_barangay_id::text, routing_status, barangay FROM public.document_requests WHERE id = $1`,
@@ -364,7 +385,6 @@ async function freshChecks(client) {
   assert(again.rows[0].routing_status === 'canonical', 'reconcile did not assign the verified residence again')
   assert(again.rows[0].residence_barangay_id === DAINE_I, 'reconcile assigned the wrong barangay')
   assert(again.rows[0].barangay === beforeRestore.rows[0].barangay, 'reconcile changed the issuer text')
-
   const intakeStillThere = await client.query(
     `SELECT count(*)::int AS n FROM public.routing_events
      WHERE record_kind = 'clearance' AND record_id = $1 AND event_kind = 'assignment' AND rule NOT LIKE 'backfill:%'`,
@@ -372,19 +392,208 @@ async function freshChecks(client) {
   )
   assert(intakeStillThere.rows[0].n >= 1, 'restore deleted the intake assignment')
   await client.query(`SELECT private.restore_routing_assignment('complaint', $1)`, [complaintId])
-  const restoreEvents = await client.query(
-    `SELECT record_kind FROM public.routing_events WHERE event_kind = 'restore' AND rule = 'restore-assignment-v1' AND record_id IN ($1, $2) ORDER BY record_kind`,
-    [complaintId, beforeRestore.rows[0].id]
+  const complaintRestore = await client.query(
+    `SELECT count(*)::int AS n FROM public.routing_events
+     WHERE record_id = $1 AND event_kind = 'restore'`,
+    [complaintId]
   )
-  assert(restoreEvents.rowCount === 2, 'restore did not record both request kinds')
+  assert(complaintRestore.rows[0].n === 0, 'restore logged an event for a complaint that was not an unchanged backfill')
 
+  const pendingWrite = await client.query(
+    `INSERT INTO public.complaints (complainant_id, title, category, description, barangay, status)
+     VALUES ($1, 'Pending edit', 'Others', 'Resident text', 'daine_1', 'pending')
+     RETURNING id::text`,
+    [resident]
+  )
   const residentWrite = await asUser(client, resident, 'authenticated', async () => {
-    await client.query(`UPDATE public.complaints SET status = 'resolved', admin_notes = 'resident note' WHERE id = $1`, [complaintId])
-    const row = await client.query(`SELECT status, admin_notes FROM public.complaints WHERE id = $1`, [complaintId])
-    return row.rows[0]
+    const updated = await client.query(
+      `UPDATE public.complaints SET status = 'resolved', admin_notes = 'resident note' WHERE id = $1`,
+      [pendingWrite.rows[0].id]
+    )
+    return updated.rowCount
   }, true)
-  assert(residentWrite.status === 'pending' || residentWrite.status === 'investigating', 'resident changed a staff status')
-  assert(residentWrite.admin_notes == null || residentWrite.admin_notes !== 'resident note', 'resident wrote staff notes')
+  const residentRow = await client.query(
+    `SELECT status, admin_notes FROM public.complaints WHERE id = $1`,
+    [pendingWrite.rows[0].id]
+  )
+  assert(residentWrite === 1, 'resident pending update did not reach the write guard')
+  assert(residentRow.rows[0].status === 'pending', 'resident changed a staff status')
+  assert(residentRow.rows[0].admin_notes == null, 'resident wrote staff notes')
+
+  const heldRelease = await client.query(
+    `INSERT INTO public.document_requests (requester_id, document_type, purpose, status)
+     VALUES ($1, 'barangay_clearance', 'release purpose', 'pending')
+     RETURNING id::text, routing_status`,
+    [unverified]
+  )
+  assert(heldRelease.rows[0].routing_status === 'held', 'unverified clearance was not held')
+  let transferBypass = false
+  try {
+    await asUser(client, daineIAdmin, 'authenticated', async () => {
+      await client.query(
+        `SELECT public.transfer_routed_record('clearance', $1, $2, 'venue-review-transfer-v1')`,
+        [heldRelease.rows[0].id, DAINE_I]
+      )
+    })
+  } catch (error) {
+    transferBypass = /verify residence before release/i.test(String(error))
+  }
+  assert(transferBypass, 'a held clearance was released by transfer')
+  await asUser(client, daineIAdmin, 'authenticated', async () => {
+    await client.query(`SELECT public.refresh_clearance_routing($1)`, [heldRelease.rows[0].id])
+  }, true)
+  const released = await client.query(
+    `SELECT routing_status, queue_barangay_id::text FROM public.document_requests WHERE id = $1`,
+    [heldRelease.rows[0].id]
+  )
+  assert(released.rows[0].routing_status === 'canonical', 'held clearance was not released after residence verification')
+  assert(released.rows[0].queue_barangay_id === DAINE_I, 'released clearance did not follow verified residence')
+  const releaseHold = await client.query(
+    `SELECT count(*)::int AS n FROM public.routing_holds WHERE record_id = $1`,
+    [heldRelease.rows[0].id]
+  )
+  assert(releaseHold.rows[0].n === 0, 'release left the hold in place')
+  const releaseEvent = await client.query(
+    `SELECT count(*)::int AS n FROM public.routing_events
+     WHERE record_id = $1 AND event_kind = 'assignment' AND rule = 'verified-residence'`,
+    [heldRelease.rows[0].id]
+  )
+  assert(releaseEvent.rows[0].n >= 1, 'release did not record the assignment')
+  let secondRelease = false
+  try {
+    await asUser(client, daineIAdmin, 'authenticated', async () => {
+      await client.query(`SELECT public.refresh_clearance_routing($1)`, [heldRelease.rows[0].id])
+    })
+  } catch (error) {
+    secondRelease = /only a held clearance can be released/i.test(String(error))
+  }
+  assert(secondRelease, 'refresh moved a clearance that was no longer held')
+
+  const stampBefore = await client.query(
+    `SELECT residence_verified_at FROM public.profiles WHERE id = $1`,
+    [resident]
+  )
+  await client.query(`UPDATE public.profiles SET phone = '09170000000' WHERE id = $1`, [resident])
+  const stampAfter = await client.query(
+    `SELECT residence_verified_at, barangay FROM public.profiles WHERE id = $1`,
+    [resident]
+  )
+  assert(stampAfter.rows[0].residence_verified_at != null, 'an unchanged residence lost its verification')
+  assert(
+    String(stampAfter.rows[0].residence_verified_at) === String(stampBefore.rows[0].residence_verified_at),
+    'an unchanged residence rewrote the verification stamp'
+  )
+  let wrongSecretary = false
+  try {
+    await asUser(client, daineIiAdmin, 'authenticated', async () => {
+      await client.query(`SELECT public.verify_resident_residence($1)`, [resident])
+    })
+  } catch (error) {
+    wrongSecretary = /forbidden/i.test(String(error))
+  }
+  assert(wrongSecretary, 'a secretary verified a residence outside their barangay')
+  await asUser(client, daineIAdmin, 'authenticated', async () => {
+    await client.query(`SELECT public.verify_resident_residence($1)`, [resident])
+  }, true)
+  const verifiedByRpc = await client.query(
+    `SELECT barangay, residence_verified_at FROM public.profiles WHERE id = $1`,
+    [resident]
+  )
+  assert(verifiedByRpc.rows[0].barangay === 'daine_1', 'verification changed the residence marker')
+  assert(verifiedByRpc.rows[0].residence_verified_at != null, 'authorized verification did not stamp the locked marker')
+
+  let roleChangeDenied = false
+  try {
+    await asUser(client, daineIAdmin, 'authenticated', async () => {
+      await client.query(`UPDATE public.user_roles SET role = 'resident' WHERE user_id = $1`, [municipal])
+    }, true)
+  } catch (error) {
+    roleChangeDenied = /forbidden/i.test(String(error))
+  }
+  assert(roleChangeDenied, 'a barangay admin changed another role')
+  let grantDenied = false
+  try {
+    await asUser(client, daineIAdmin, 'authenticated', async () => {
+      await client.query(`SELECT public.grant_unassigned_review($1)`, [daineIiAdmin])
+    })
+  } catch (error) {
+    grantDenied = /forbidden/i.test(String(error))
+  }
+  assert(grantDenied, 'a barangay admin granted unassigned review')
+  const superAdmin = 'a9000000-0000-0000-0000-000000000099'
+  await client.query(
+    `INSERT INTO auth.users (id, email, raw_user_meta_data)
+     VALUES ($1, 'routing-super@example.test', '{}')
+     ON CONFLICT (id) DO NOTHING`,
+    [superAdmin]
+  )
+  await client.query(
+    `INSERT INTO public.profiles (id, full_name)
+     VALUES ($1, 'Routing Super')
+     ON CONFLICT (id) DO NOTHING`,
+    [superAdmin]
+  )
+  await client.query(
+    `INSERT INTO public.user_roles (user_id, role, barangay)
+     VALUES ($1, 'super_admin', 'both')
+     ON CONFLICT (user_id) DO UPDATE SET role = 'super_admin', barangay = 'both'`,
+    [superAdmin]
+  )
+  await asUser(client, superAdmin, 'authenticated', async () => {
+    await client.query(`SELECT public.revoke_unassigned_review($1)`, [daineIiAdmin])
+  }, true)
+  const revoked = await client.query(
+    `SELECT count(*)::int AS n FROM public.service_memberships
+     WHERE user_id = $1 AND service = 'unassigned_review'`,
+    [daineIiAdmin]
+  )
+  assert(revoked.rows[0].n === 0, 'unassigned review was not revoked without a role change')
+  const roleUnchanged = await client.query(
+    `SELECT role::text FROM public.user_roles WHERE user_id = $1`,
+    [daineIiAdmin]
+  )
+  assert(roleUnchanged.rows[0].role === 'admin', 'revoking unassigned review changed the role')
+
+  let photoRebound = false
+  try {
+    await asUser(client, resident, 'authenticated', async () => {
+      await client.query(
+        `UPDATE storage.objects SET name = $1 WHERE name = $2`,
+        [`${dispute.rows[0].id}-photo.jpg`, `${complaintId}-photo.jpg`]
+      )
+    }, true)
+  } catch {
+    photoRebound = true
+  }
+  assert(photoRebound, 'a complaint photo was renamed onto another complaint')
+  const photoName = await client.query(
+    `SELECT name FROM storage.objects WHERE name = $1`,
+    [`${complaintId}-photo.jpg`]
+  )
+  assert(photoName.rowCount === 1, 'the original complaint photo name was lost')
+
+  let residentCounts = false
+  try {
+    await asUser(client, resident, 'authenticated', async () => {
+      await client.query(`SELECT * FROM public.municipal_routing_counts()`)
+    })
+  } catch (error) {
+    residentCounts = /forbidden/i.test(String(error))
+  }
+  assert(residentCounts, 'a resident read municipal counts')
+  await client.query(`UPDATE public.barangays SET name = 'Renamed registry' WHERE id = $1`, [DAINE_I])
+  const projected = await client.query(
+    `SELECT barangay, barangay_name, issuer_verified FROM public.get_verified_document('RES-DAINE-I')`
+  )
+  assert(projected.rows[0].issuer_verified === true, 'verified historic issuer was not marked')
+  assert(projected.rows[0].barangay_name === 'Barangay Daine 1', 'public issuer used the mutable registry name')
+  assert(projected.rows[0].barangay === 'daine_1', 'public issuer was not the verified marker')
+  const privateMarker = await client.query(
+    `SELECT barangay, barangay_name FROM public.get_verified_document('AMBIG-001')`
+  )
+  assert(privateMarker.rows[0].barangay == null, 'public lookup returned an unverified marker')
+  assert(privateMarker.rows[0].barangay_name == null, 'public lookup named an unverified issuer')
+  await client.query(`UPDATE public.barangays SET name = 'Barangay Daine 1' WHERE id = $1`, [DAINE_I])
 
   await client.query(`UPDATE public.user_roles SET role = 'resident' WHERE user_id = $1`, ['a1000000-0000-0000-0000-000000000002'])
   const demoted = await client.query(
@@ -486,6 +695,24 @@ async function forwardChecks(client) {
   assert(issuedLookup.rows[0].issuer_verified === true, 'verified historic marker was not distinguished')
   assert(issuedLookup.rows[0].barangay_name === 'Barangay Daine 1', 'historic issuer name was missing')
   assert(issuedLookup.rows[0].purpose == null, 'issued public lookup returned purpose')
+  const historicPrivate = await client.query(
+    `SELECT barangay, barangay_name FROM public.get_verified_document('KEEP-CTRL')`
+  )
+  assert(historicPrivate.rows[0].barangay == null, 'forward public lookup returned an unverified marker')
+  assert(historicPrivate.rows[0].barangay_name == null, 'forward public lookup named an unverified issuer')
+  await client.query(`SELECT private.restore_routing_assignment('complaint', $1)`, [verified.rows[0].id])
+  const restoredForward = await client.query(
+    `SELECT barangay, routing_status FROM public.complaints WHERE id = $1`,
+    [verified.rows[0].id]
+  )
+  assert(restoredForward.rows[0].barangay === 'daine_2', 'forward restore changed the historic marker')
+  assert(restoredForward.rows[0].routing_status === 'unreconciled', 'forward restore left the backfill assignment')
+  const forwardRestore = await client.query(
+    `SELECT count(*)::int AS n FROM public.routing_events
+     WHERE record_id = $1 AND event_kind = 'restore' AND rule = 'restore-assignment-v1'`,
+    [verified.rows[0].id]
+  )
+  assert(forwardRestore.rows[0].n === 1, 'forward restore did not record the backfill undo')
 }
 
 async function prepare(databaseUrl, name) {

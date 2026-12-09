@@ -75,40 +75,6 @@ export const getAdminStats = createServerFn({ method: 'GET' }).handler(async () 
   }
 })
 
-const getDocRequestsByStatus = createServerFn({ method: 'GET' }).handler(async () => {
-  const { user, role, admin_scope } = await getAuthSession()
-  if (!user) throw new Error('Unauthorized')
-  assertAdmin(role)
-  const adminScope = assertAdminScope(admin_scope)
-
-  const supabase = createSupabaseServerClient()
-  const statuses = ['pending', 'in_review', 'ready', 'completed', 'rejected']
-  if (adminScope === 'both') {
-    const { data, error } = await supabase.rpc('municipal_routing_counts')
-    if (error || !Array.isArray(data)) {
-      return statuses.map((status) => ({ status, count: null, unavailable: true }))
-    }
-    return statuses.map((status) => ({
-      status,
-      count: data
-        .filter((row: { record_kind?: string; status?: string; row_count?: number }) => row.record_kind === 'clearance' && row.status === status)
-        .reduce((sum: number, row: { row_count?: number }) => sum + Number(row.row_count ?? 0), 0),
-    }))
-  }
-
-  const results = await Promise.all(
-    statuses.map(async (status) => {
-      const q = supabase
-        .from('document_requests')
-        .select('*', { count: 'exact', head: true })
-        .eq('status', status)
-      const { count } = await q
-      return { status, count: count ?? 0 }
-    })
-  )
-  return results
-})
-
 const getRecentActivity = createServerFn({ method: 'GET' }).handler(async () => {
   const { user, role, admin_scope } = await getAuthSession()
   if (!user) throw new Error('Unauthorized')
@@ -133,11 +99,10 @@ const getRecentActivity = createServerFn({ method: 'GET' }).handler(async () => 
 
 export const Route = createFileRoute('/_authenticated/admin/')({
   loader: async () => {
-    const [stats, docRequestsByStatus, recentActivity] = await Promise.all([
+    const [stats, recentActivity] = await Promise.all([
       getAdminStats(),
-      getDocRequestsByStatus(),
       getRecentActivity(),
     ])
-    return { stats, docRequestsByStatus, recentActivity }
+    return { stats, recentActivity }
   },
 })

@@ -174,19 +174,8 @@ const updateComplaintPhoto = createServerFn({ method: 'POST' })
     }
   })
 
-const getResidentBarangay = createServerFn({ method: 'GET' }).handler(async () => {
-  const supabase = createSupabaseServerClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) return null
-  const { data: profile } = await supabase.from('profiles').select('barangay').eq('id', user.id).single()
-  const marker = profile?.barangay
-  if (marker === 'daine_1' || marker === 'daine_2') return marker
-  return null
-})
-
 export const Route = createFileRoute('/_authenticated/complaints/new')({
   component: NewComplaintRoute,
-  loader: () => getResidentBarangay(),
 })
 
 const CATEGORY_OPTIONS: Array<{
@@ -246,7 +235,6 @@ const CATEGORY_OPTIONS: Array<{
 ]
 
 function NewComplaintRoute() {
-  const defaultBarangay = Route.useLoaderData()
   const navigate = useNavigate()
   const { role } = useAuth()
 

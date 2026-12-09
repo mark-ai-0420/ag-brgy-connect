@@ -74,7 +74,7 @@ export const trackDocumentRequest = createServerFn({ method: 'POST' })
       }
 
       const req = records[0];
-      const issuerLabel = historicIssuerLabel(req.barangay, req.issuer_verified ? req.barangay_name : null);
+      const issuerLabel = historicIssuerLabel(req.issuer_verified ? req.barangay : null, req.issuer_verified ? req.barangay_name : null);
       const ctrlNo = req.control_number || req.id;
       const docTitle = DOCUMENT_TITLES[req.document_type] || req.document_type.replace(/_/g, ' ').toUpperCase();
 
@@ -139,7 +139,7 @@ export const trackDocumentRequest = createServerFn({ method: 'POST' })
       ];
 
       const hallInfo = {
-        address: req.barangay_name
+        address: req.issuer_verified && req.barangay_name
           ? `${req.barangay_name} Hall, Indang, Cavite`
           : 'Issuing barangay hall not verified',
         hours: 'Monday – Friday: 8:00 AM – 5:00 PM',

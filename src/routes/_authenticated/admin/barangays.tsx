@@ -75,7 +75,7 @@ export const getAdminBarangays = createServerFn({ method: 'GET' }).handler(
 
       if (error || !rows || rows.length === 0) {
         return {
-          barangays: DEFAULT_BARANGAYS.map((b) => ({ ...b, resident_count: 0, document_count: 0, business_count: 0 })),
+          barangays: DEFAULT_BARANGAYS.map((b) => ({ ...b, resident_count: 0, document_count: undefined, business_count: 0 })),
           isSuperAdmin,
           canManage,
         }
@@ -164,7 +164,7 @@ export const getAdminBarangays = createServerFn({ method: 'GET' }).handler(
       }
     } catch {
       return {
-        barangays: DEFAULT_BARANGAYS.map((b) => ({ ...b, resident_count: 0, document_count: 0, business_count: 0 })),
+        barangays: DEFAULT_BARANGAYS.map((b) => ({ ...b, resident_count: 0, document_count: undefined, business_count: 0 })),
         isSuperAdmin,
         canManage,
       }

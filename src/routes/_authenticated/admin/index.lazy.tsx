@@ -134,15 +134,15 @@ const MSME_GROWTH_DATA = [
 ]
 
 function AdminDashboardRoute() {
-  const { stats = {} as any, docRequestsByStatus = [], recentActivity = [] } = AdminRoute.useLoaderData() ?? {}
+  const { stats = {} as any, recentActivity = [] } = AdminRoute.useLoaderData() ?? {}
   const [activeActivityTab, setActiveActivityTab] = useState<string>('all')
   const [searchQuery, setSearchQuery] = useState('')
 
   const countText = (value: number | null | undefined) => (value == null ? 'Unavailable' : value)
-  const totalPendingActionItems =
-    (stats.pendingDocRequests ?? 0) +
-    (stats.pendingComplaints ?? 0) +
-    (stats.pendingBusinesses || 0)
+  const routingCountsUnavailable = stats.countsUnavailable || stats.pendingDocRequests == null || stats.pendingComplaints == null
+  const totalPendingActionItems = routingCountsUnavailable
+    ? null
+    : (stats.pendingDocRequests ?? 0) + (stats.pendingComplaints ?? 0) + (stats.pendingBusinesses || 0)
 
   // Filtered recent activity
   const filteredActivity = useMemo(() => {
@@ -207,7 +207,7 @@ function AdminDashboardRoute() {
       </div>
 
       {/* ── 2. Urgent Attention Alert Box (if backlog exists) ────────────────── */}
-      {totalPendingActionItems > 0 && (
+      {totalPendingActionItems != null && totalPendingActionItems > 0 && (
         <div className="relative overflow-hidden rounded-2xl border border-amber-500/40 bg-amber-500/10 dark:bg-amber-950/25 p-4 sm:p-5 shadow-xs">
           <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
             <div className="flex items-start sm:items-center gap-3.5">

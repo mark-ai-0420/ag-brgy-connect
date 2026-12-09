@@ -1208,14 +1208,22 @@ function AdminComplaintsRoute() {
           </p>
           {holds.length > 0 && (
             <div className="mt-3 space-y-2">
-              {holds.map((hold: { record_id: string; reason: string }) => (
-                <div key={hold.record_id} className="flex flex-wrap items-center gap-2 text-xs">
-                  <span>Held {hold.record_id}</span>
-                  <span className="text-muted-foreground">{hold.reason}</span>
-                  <button type="button" className="min-h-[44px] px-3 rounded-md border" onClick={() => transferHeldComplaint({ data: { id: hold.record_id, to: DAINE_I } }).then(() => router.invalidate())}>Send to Daine I review</button>
-                  <button type="button" className="min-h-[44px] px-3 rounded-md border" onClick={() => transferHeldComplaint({ data: { id: hold.record_id, to: DAINE_II } }).then(() => router.invalidate())}>Send to Daine II review</button>
-                </div>
-              ))}
+              {holds.map((hold: { record_id: string; reason: string; authority_barangay_id?: string | null }) => {
+                const destinations = hold.authority_barangay_id
+                  ? [hold.authority_barangay_id === DAINE_I ? DAINE_II : DAINE_I]
+                  : [DAINE_I, DAINE_II]
+                return (
+                  <div key={hold.record_id} className="flex flex-wrap items-center gap-2 text-xs">
+                    <span>Held {hold.record_id}</span>
+                    <span className="text-muted-foreground">{hold.reason}</span>
+                    {destinations.map((to) => (
+                      <button key={to} type="button" className="min-h-[44px] px-3 rounded-md border" onClick={() => transferHeldComplaint({ data: { id: hold.record_id, to } }).then(() => router.invalidate())}>
+                        {hold.authority_barangay_id ? 'Hand off to the other barangay' : to === DAINE_I ? 'Assign Daine I review' : 'Assign Daine II review'}
+                      </button>
+                    ))}
+                  </div>
+                )
+              })}
             </div>
           )}
         </div>

@@ -2,7 +2,7 @@ import { createFileRoute, useRouter } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import { createSupabaseServerClient } from '#/lib/supabase.server'
 import { getAuthSession, assertAdminScope, assertAdmin } from '#/server/auth'
-import { DAINE_I, DAINE_II, queueLabel, TRANSFER_RULE } from '#/server/routing'
+import { queueLabel } from '#/server/routing'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '#/components/ui/table'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '#/components/ui/card'
 import { Button } from '#/components/ui/button'
@@ -177,7 +177,7 @@ const getDocumentRequests = createServerFn({ method: 'GET' }).handler(async () =
   } else {
     const fallbackQuery = supabase
       .from('document_requests')
-      .select('id, requester_id, document_type, purpose, status, notes, created_at, updated_at, barangay, control_number')
+      .select('id, requester_id, document_type, purpose, status, notes, created_at, updated_at, barangay, barangay_id, queue_barangay_id, routing_status, control_number')
       .order('created_at', { ascending: false })
     const [{ data: reqs }, { data: profs }] = await Promise.all([
       fallbackQuery,
@@ -205,21 +205,14 @@ const getDocumentRequests = createServerFn({ method: 'GET' }).handler(async () =
   }
 })
 
-const reviewHeldClearance = createServerFn({ method: 'POST' })
-  .validator((data: unknown) =>
-    z.object({ id: z.string().uuid(), to: z.enum([DAINE_I, DAINE_II]) }).parse(data)
-  )
+const releaseHeldClearance = createServerFn({ method: 'POST' })
+  .validator((data: unknown) => z.object({ id: z.string().uuid() }).parse(data))
   .handler(async ({ data }) => {
     const { user, role } = await getAuthSession()
     if (!user) throw new Error('Unauthorized')
     assertAdmin(role)
     const supabase = createSupabaseServerClient()
-    const { error } = await supabase.rpc('transfer_routed_record', {
-      p_kind: 'clearance',
-      p_id: data.id,
-      p_to: data.to,
-      p_rule: TRANSFER_RULE,
-    })
+    const { error } = await supabase.rpc('refresh_clearance_routing', { p_id: data.id })
     if (error) throw new Error(error.message)
     return { success: true }
   })
@@ -672,12 +665,15 @@ function AdminDocumentsRoute() {
           </p>
           {holds.length > 0 && (
             <div className="mt-3 space-y-2">
-              {holds.map((hold: { record_id: string; reason: string }) => (
+              {holds.map((hold: { record_id: string; reason: string; authority_barangay_id?: string | null }) => (
                 <div key={hold.record_id} className="flex flex-wrap items-center gap-2 text-xs">
                   <span>Held {hold.record_id}</span>
                   <span className="text-muted-foreground">{hold.reason}</span>
-                  <button type="button" className="min-h-[44px] px-3 rounded-md border" onClick={() => reviewHeldClearance({ data: { id: hold.record_id, to: DAINE_I } }).then(() => router.invalidate())}>Assign Daine I secretary queue</button>
-                  <button type="button" className="min-h-[44px] px-3 rounded-md border" onClick={() => reviewHeldClearance({ data: { id: hold.record_id, to: DAINE_II } }).then(() => router.invalidate())}>Assign Daine II secretary queue</button>
+                  {hold.authority_barangay_id ? (
+                    <button type="button" className="min-h-[44px] px-3 rounded-md border" onClick={() => releaseHeldClearance({ data: { id: hold.record_id } }).then(() => router.invalidate())}>Verify residence and release</button>
+                  ) : (
+                    <span>Residence is not a verified marker. This request stays held.</span>
+                  )}
                 </div>
               ))}
             </div>

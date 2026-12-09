@@ -73,7 +73,7 @@ const getRequestFormData = createServerFn({ method: 'GET' }).handler(async () =>
   const supabase = createSupabaseServerClient()
   const { data: profile } = await supabase
     .from('profiles')
-    .select('id, full_name, phone, address, purok, barangay, email')
+    .select('id, full_name, phone, address, purok, barangay, residence_verified_at, email')
     .eq('id', user.id)
     .maybeSingle()
 
@@ -86,6 +86,7 @@ const getRequestFormData = createServerFn({ method: 'GET' }).handler(async () =>
       address: '',
       purok: '',
       barangay: null,
+      residence_verified_at: null,
       email: user.email,
     },
   }
@@ -240,7 +241,7 @@ function DocumentRequestRoute() {
       phone: profile?.phone || '',
       address: profile?.address || '',
       purok: profile?.purok || '',
-      barangay: verifiedLegacyMarker(profile?.barangay) ?? '',
+      barangay: profile?.residence_verified_at ? (verifiedLegacyMarker(profile?.barangay) ?? '') : '',
     },
   })
 
@@ -278,7 +279,7 @@ function DocumentRequestRoute() {
       form.setValue('phone', profile.phone || '')
       form.setValue('address', profile.address || '')
       form.setValue('purok', profile.purok || '')
-      form.setValue('barangay', (profile.barangay as 'daine_1' | 'daine_2') || 'daine_1')
+      form.setValue('barangay', profile.residence_verified_at ? (verifiedLegacyMarker(profile.barangay) ?? '') : '')
       toast.success('Resident profile information restored.')
     }
   }
@@ -365,7 +366,7 @@ function DocumentRequestRoute() {
                 Resident Profile Connected &amp; Verified
               </p>
               <p className="text-xs text-emerald-700 dark:text-emerald-300 truncate">
-                Pre-populated from {profile?.full_name || 'your official record'} • {profile?.barangay === 'daine_2' ? 'Barangay Daine 2' : 'Barangay Daine 1'}
+                Pre-populated from {profile?.full_name || 'your official record'} • {profile?.residence_verified_at && verifiedLegacyMarker(profile?.barangay) === 'daine_2' ? 'Barangay Daine 2' : profile?.residence_verified_at && verifiedLegacyMarker(profile?.barangay) === 'daine_1' ? 'Barangay Daine 1' : 'Residence not verified'}
               </p>
             </div>
           </div>
@@ -625,9 +626,9 @@ function DocumentRequestRoute() {
                           Verified residence
                         </FormLabel>
                         <p className="min-h-[44px] rounded-xl border bg-muted/40 px-3 py-2.5 text-sm">
-                          {verifiedLegacyMarker(profile?.barangay) === 'daine_2'
+                          {profile?.residence_verified_at && verifiedLegacyMarker(profile?.barangay) === 'daine_2'
                             ? 'Barangay Daine 2'
-                            : verifiedLegacyMarker(profile?.barangay) === 'daine_1'
+                            : profile?.residence_verified_at && verifiedLegacyMarker(profile?.barangay) === 'daine_1'
                               ? 'Barangay Daine 1'
                               : 'Residence is not verified. This request is held for review and is not sent to a barangay queue.'}
                         </p>

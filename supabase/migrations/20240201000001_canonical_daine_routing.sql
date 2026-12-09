@@ -418,14 +418,20 @@ AS $$
 DECLARE
   kind TEXT;
   destination UUID;
+  marker TEXT;
 BEGIN
   -- Do not read a column in an unused CASE arm. Clearances have no service column.
   IF TG_TABLE_NAME = 'complaints' THEN
     kind := 'complaint';
     destination := NEW.service_barangay_id;
+    marker := NEW.barangay;
   ELSE
     kind := 'clearance';
     destination := NEW.queue_barangay_id;
+    marker := NEW.barangay;
+    IF marker IS NULL THEN
+      SELECT p.barangay INTO marker FROM public.profiles p WHERE p.id = NEW.requester_id;
+    END IF;
   END IF;
   INSERT INTO public.routing_events (
     record_kind, record_id, event_kind, to_barangay_id, to_status, rule, actor_id
@@ -434,7 +440,7 @@ BEGIN
 
   IF NEW.routing_status = 'held' THEN
     INSERT INTO public.routing_holds (record_kind, record_id, reason, legacy_marker, prior_barangay_id)
-    VALUES (kind, NEW.id, NEW.routing_rule, NEW.barangay, NULL)
+    VALUES (kind, NEW.id, NEW.routing_rule, marker, NULL)
     ON CONFLICT (record_kind, record_id) DO UPDATE
     SET reason = EXCLUDED.reason,
         legacy_marker = EXCLUDED.legacy_marker;
@@ -598,9 +604,31 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = private, public, pg_temp
 AS $$
+DECLARE
+  backfill_rule TEXT;
+  backfill_to UUID;
+  updated_count INTEGER;
 BEGIN
   IF p_kind NOT IN ('complaint', 'clearance') THEN
     RAISE EXCEPTION 'unknown record kind';
+  END IF;
+
+  SELECT e.rule, e.to_barangay_id
+  INTO backfill_rule, backfill_to
+  FROM public.routing_events e
+  WHERE e.record_kind = p_kind
+    AND e.record_id = p_id
+    AND e.event_kind = 'assignment'
+    AND e.rule LIKE 'backfill:%'
+    AND NOT EXISTS (
+      SELECT 1
+      FROM public.routing_events later
+      WHERE later.record_kind = p_kind
+        AND later.record_id = p_id
+        AND later.event_kind = 'transfer'
+    );
+  IF NOT FOUND THEN
+    RETURN;
   END IF;
 
   PERFORM set_config('private.routing_write', 'restore', true);
@@ -611,18 +639,26 @@ BEGIN
         home_barangay_id = NULL,
         routing_status = 'unreconciled',
         routing_rule = NULL
-    WHERE id = p_id;
+    WHERE id = p_id
+      AND routing_status = 'canonical'
+      AND routing_rule = substr(backfill_rule, 10)
+      AND service_barangay_id IS NOT DISTINCT FROM backfill_to;
   ELSE
     UPDATE public.document_requests
-    SET residence_barangay_id = NULL,
-        queue_barangay_id = NULL,
-        issuer_barangay_id = NULL,
+    SET queue_barangay_id = NULL,
+        residence_barangay_id = NULL,
         routing_status = 'unreconciled',
         routing_rule = NULL
-    WHERE id = p_id;
+    WHERE id = p_id
+      AND routing_status = 'canonical'
+      AND routing_rule = substr(backfill_rule, 10)
+      AND queue_barangay_id IS NOT DISTINCT FROM backfill_to;
   END IF;
-
+  GET DIAGNOSTICS updated_count = ROW_COUNT;
   PERFORM set_config('private.routing_write', '', true);
+  IF updated_count <> 1 THEN
+    RETURN;
+  END IF;
 
   DELETE FROM public.routing_events
   WHERE record_kind = p_kind
@@ -656,6 +692,9 @@ DECLARE
   actor UUID := auth.uid();
   from_barangay UUID;
   from_status TEXT;
+  routing_status TEXT;
+  marker TEXT;
+  authority UUID;
   event_id UUID;
   updated_count INTEGER;
 BEGIN
@@ -679,14 +718,14 @@ BEGIN
   END IF;
 
   IF p_kind = 'complaint' THEN
-    SELECT c.service_barangay_id, c.status
-    INTO from_barangay, from_status
+    SELECT c.service_barangay_id, c.status, c.routing_status, c.barangay
+    INTO from_barangay, from_status, routing_status, marker
     FROM public.complaints c
     WHERE c.id = p_id
     FOR UPDATE;
   ELSE
-    SELECT d.queue_barangay_id, d.status
-    INTO from_barangay, from_status
+    SELECT d.queue_barangay_id, d.status, d.routing_status, d.barangay
+    INTO from_barangay, from_status, routing_status, marker
     FROM public.document_requests d
     WHERE d.id = p_id
     FOR UPDATE;
@@ -695,15 +734,22 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION 'record not found';
   END IF;
-  IF from_barangay IS NULL THEN
+  IF p_kind = 'clearance' AND routing_status = 'held' THEN
+    RAISE EXCEPTION 'verify residence before release';
+  END IF;
+  authority := CASE
+    WHEN routing_status = 'held' THEN private.resolve_verified_barangay(marker)
+    ELSE from_barangay
+  END;
+  IF authority IS NULL THEN
     IF NOT private.has_unassigned_review() THEN
       RAISE EXCEPTION 'forbidden';
     END IF;
-  ELSIF NOT private.has_service('venue_review', from_barangay) THEN
+  ELSIF NOT private.has_service('venue_review', authority) THEN
     RAISE EXCEPTION 'forbidden';
   END IF;
-  IF NOT private.has_service('venue_review', p_to) THEN
-    RAISE EXCEPTION 'forbidden';
+  IF authority IS NOT NULL AND p_to = authority THEN
+    RAISE EXCEPTION 'handoff must change barangay';
   END IF;
 
   PERFORM set_config('private.routing_write', 'transfer', true);
@@ -753,13 +799,15 @@ BEGIN
 END;
 $$;
 
+DROP FUNCTION IF EXISTS public.list_routing_holds();
 CREATE OR REPLACE FUNCTION public.list_routing_holds()
 RETURNS TABLE (
   record_kind TEXT,
   record_id UUID,
   reason TEXT,
   legacy_marker TEXT,
-  created_at TIMESTAMPTZ
+  created_at TIMESTAMPTZ,
+  authority_barangay_id UUID
 )
 LANGUAGE plpgsql
 STABLE
@@ -772,14 +820,20 @@ BEGIN
   END IF;
 
   RETURN QUERY
-  SELECT h.record_kind, h.record_id, h.reason, h.legacy_marker, h.created_at
+  SELECT
+    h.record_kind,
+    h.record_id,
+    h.reason,
+    h.legacy_marker,
+    h.created_at,
+    private.resolve_verified_barangay(h.legacy_marker)
   FROM public.routing_holds h
   WHERE (
-      h.prior_barangay_id IS NOT NULL
-      AND private.has_service('venue_review', h.prior_barangay_id)
+      private.resolve_verified_barangay(h.legacy_marker) IS NOT NULL
+      AND private.has_service('venue_review', private.resolve_verified_barangay(h.legacy_marker))
     )
     OR (
-      h.prior_barangay_id IS NULL
+      private.resolve_verified_barangay(h.legacy_marker) IS NULL
       AND private.has_unassigned_review()
     )
   ORDER BY h.created_at;
@@ -799,17 +853,20 @@ STABLE
 SECURITY DEFINER
 SET search_path = private, public, pg_temp
 AS $$
+DECLARE
+  actor_role TEXT;
+  actor_scope TEXT;
 BEGIN
-  IF auth.uid() IS NULL OR NOT (
-    public.get_user_role(auth.uid())::text = 'super_admin'
-    OR EXISTS (
-      SELECT 1
-      FROM public.user_roles ur
-      WHERE ur.user_id = auth.uid()
-        AND ur.role::text IN ('admin', 'moderator')
-        AND lower(btrim(ur.barangay)) IN ('both', 'all')
-    )
-  ) THEN
+  SELECT ur.role::text, lower(btrim(ur.barangay))
+  INTO actor_role, actor_scope
+  FROM public.user_roles ur
+  WHERE ur.user_id = auth.uid();
+  IF auth.uid() IS NULL
+     OR actor_role IS NULL
+     OR NOT (
+       actor_role = 'super_admin'
+       OR (actor_role IN ('admin', 'moderator') AND actor_scope IN ('both', 'all'))
+     ) THEN
     RAISE EXCEPTION 'forbidden';
   END IF;
 
@@ -818,9 +875,9 @@ BEGIN
   FROM public.complaints c
   GROUP BY c.service_barangay_id, c.routing_status, c.status
   UNION ALL
-  SELECT 'clearance'::text, d.residence_barangay_id, d.routing_status, d.status, count(*)::bigint
+  SELECT 'clearance'::text, d.queue_barangay_id, d.routing_status, d.status, count(*)::bigint
   FROM public.document_requests d
-  GROUP BY d.residence_barangay_id, d.routing_status, d.status;
+  GROUP BY d.queue_barangay_id, d.routing_status, d.status;
 END;
 $$;
 
@@ -885,18 +942,28 @@ BEGIN
     dr.control_number,
     dr.document_type::text,
     dr.status::text,
-    dr.barangay::text,
-    dr.issuer_barangay_id,
-    b.name,
-    b.code_prefix,
+    CASE WHEN resolved.place IS NOT NULL THEN private.legacy_marker_for(resolved.place) ELSE NULL END,
+    resolved.place,
+    CASE
+      WHEN resolved.place = '11111111-1111-1111-1111-111111111111'::uuid THEN 'Barangay Daine 1'
+      WHEN resolved.place = '22222222-2222-2222-2222-222222222222'::uuid THEN 'Barangay Daine 2'
+      ELSE NULL
+    END,
+    CASE
+      WHEN resolved.place = '11111111-1111-1111-1111-111111111111'::uuid THEN 'BD1'
+      WHEN resolved.place = '22222222-2222-2222-2222-222222222222'::uuid THEN 'BD2'
+      ELSE NULL
+    END,
     NULL::text,
     NULL::text,
     dr.created_at,
     dr.updated_at,
     NULL::text,
-    (b.id IS NOT NULL)
+    resolved.place IS NOT NULL
   FROM public.document_requests dr
-  LEFT JOIN public.barangays b ON b.id = dr.issuer_barangay_id
+  LEFT JOIN LATERAL (
+    SELECT private.resolve_verified_barangay(dr.barangay) AS place
+  ) resolved ON true
   WHERE
     (v_is_uuid AND dr.id = v_trimmed::uuid)
     OR (
@@ -1111,7 +1178,15 @@ CREATE POLICY "Complaint photo update by owner or triage"
   WITH CHECK (
     bucket_id = 'complaint-photos'
     AND (
-      owner = (SELECT auth.uid())
+      (
+        owner = (SELECT auth.uid())
+        AND EXISTS (
+          SELECT 1
+          FROM public.complaints c
+          WHERE c.complainant_id = (SELECT auth.uid())
+            AND storage.objects.name LIKE c.id::text || '-%'
+        )
+      )
       OR EXISTS (
         SELECT 1
         FROM public.complaints c
@@ -1122,6 +1197,28 @@ CREATE POLICY "Complaint photo update by owner or triage"
       )
     )
   );
+
+CREATE OR REPLACE FUNCTION private.guard_complaint_photo_name()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = private, public, pg_temp
+AS $$
+BEGIN
+  IF NEW.bucket_id = 'complaint-photos'
+     AND left(OLD.name, 36) IS DISTINCT FROM left(NEW.name, 36) THEN
+    RAISE EXCEPTION 'forbidden';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS tr_guard_complaint_photo_name ON storage.objects;
+CREATE TRIGGER tr_guard_complaint_photo_name
+  BEFORE UPDATE ON storage.objects
+  FOR EACH ROW EXECUTE FUNCTION private.guard_complaint_photo_name();
+
+REVOKE ALL ON FUNCTION private.guard_complaint_photo_name() FROM PUBLIC;
 
 CREATE POLICY "Complaint photo delete by owner or triage"
   ON storage.objects
@@ -1153,14 +1250,10 @@ AS $$
 DECLARE
   uid UUID := COALESCE(NEW.user_id, OLD.user_id);
 BEGIN
+  DELETE FROM public.service_memberships WHERE user_id = uid;
   IF TG_OP = 'DELETE' OR NEW.role::text NOT IN ('admin', 'moderator') THEN
-    DELETE FROM public.service_memberships WHERE user_id = uid;
     RETURN COALESCE(NEW, OLD);
   END IF;
-
-  DELETE FROM public.service_memberships
-  WHERE user_id = uid
-    AND service <> 'unassigned_review';
 
   INSERT INTO public.service_memberships (user_id, barangay_id, service, role)
   SELECT uid, m.barangay_id, svc.service, NEW.role::text
@@ -1195,6 +1288,12 @@ SECURITY DEFINER
 SET search_path = private, public, pg_temp
 AS $$
 BEGIN
+  IF TG_OP = 'UPDATE' AND NEW.barangay IS NOT DISTINCT FROM OLD.barangay THEN
+    IF current_setting('private.residence_verify', true) IS DISTINCT FROM 'on' THEN
+      NEW.residence_verified_at := OLD.residence_verified_at;
+    END IF;
+    RETURN NEW;
+  END IF;
   IF current_setting('private.residence_verify', true) IS DISTINCT FROM 'on' THEN
     NEW.residence_verified_at := NULL;
   END IF;
@@ -1210,18 +1309,22 @@ CREATE TRIGGER tr_clear_residence_verification
 CREATE OR REPLACE FUNCTION private.guard_complaint_columns()
 RETURNS TRIGGER
 LANGUAGE plpgsql
-SECURITY DEFINER
+SECURITY INVOKER
 SET search_path = private, public, pg_temp
 AS $$
 DECLARE
   staff BOOLEAN := false;
 BEGIN
+  -- SECURITY DEFINER would report the function owner here and skip every restriction.
   IF current_user NOT IN ('anon', 'authenticated') THEN
     RETURN NEW;
   END IF;
-  IF TG_OP = 'UPDATE' AND (
-    private.has_service('complaint_triage', OLD.service_barangay_id)
-    OR private.has_service('venue_review', OLD.service_barangay_id)
+  IF TG_OP = 'UPDATE' AND EXISTS (
+    SELECT 1
+    FROM public.service_memberships m
+    WHERE m.user_id = auth.uid()
+      AND m.barangay_id = OLD.service_barangay_id
+      AND m.service IN ('complaint_triage', 'venue_review')
   ) THEN
     staff := true;
   END IF;
@@ -1241,7 +1344,7 @@ $$;
 CREATE OR REPLACE FUNCTION private.guard_clearance_columns()
 RETURNS TRIGGER
 LANGUAGE plpgsql
-SECURITY DEFINER
+SECURITY INVOKER
 SET search_path = private, public, pg_temp
 AS $$
 DECLARE
@@ -1250,7 +1353,13 @@ BEGIN
   IF current_user NOT IN ('anon', 'authenticated') THEN
     RETURN NEW;
   END IF;
-  IF TG_OP = 'UPDATE' AND private.has_service('secretary', OLD.queue_barangay_id) THEN
+  IF TG_OP = 'UPDATE' AND EXISTS (
+    SELECT 1
+    FROM public.service_memberships m
+    WHERE m.user_id = auth.uid()
+      AND m.barangay_id = OLD.queue_barangay_id
+      AND m.service = 'secretary'
+  ) THEN
     staff := true;
   END IF;
   IF NOT staff THEN
@@ -1285,15 +1394,26 @@ DECLARE
   marker TEXT;
   place UUID;
 BEGIN
-  SELECT p.barangay INTO marker FROM public.profiles p WHERE p.id = p_user;
+  SELECT p.barangay INTO marker
+  FROM public.profiles p
+  WHERE p.id = p_user
+  FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'record not found';
+  END IF;
   place := private.resolve_verified_barangay(marker);
   IF place IS NULL OR NOT private.has_service('secretary', place) THEN
     RAISE EXCEPTION 'forbidden';
   END IF;
   PERFORM set_config('private.residence_verify', 'on', true);
   UPDATE public.profiles
-  SET residence_verified_at = timezone('utc', now())
-  WHERE id = p_user;
+  SET barangay = marker,
+      residence_verified_at = timezone('utc', now())
+  WHERE id = p_user
+    AND barangay IS NOT DISTINCT FROM marker;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'forbidden';
+  END IF;
   PERFORM set_config('private.residence_verify', '', true);
 END;
 $$;
@@ -1306,21 +1426,52 @@ SET search_path = private, public, pg_temp
 AS $$
 DECLARE
   requester UUID;
+  marker TEXT;
   place UUID;
+  current_status TEXT;
 BEGIN
-  SELECT requester_id INTO requester FROM public.document_requests WHERE id = p_id;
+  SELECT d.requester_id, d.routing_status
+  INTO requester, current_status
+  FROM public.document_requests d
+  WHERE d.id = p_id
+  FOR UPDATE;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'record not found';
   END IF;
-  place := private.staff_verified_residence(requester);
+  IF current_status IS DISTINCT FROM 'held' THEN
+    RAISE EXCEPTION 'only a held clearance can be released';
+  END IF;
+  SELECT p.barangay INTO marker
+  FROM public.profiles p
+  WHERE p.id = requester
+  FOR UPDATE;
+  place := private.resolve_verified_barangay(marker);
   IF place IS NULL OR NOT private.has_service('secretary', place) THEN
     RAISE EXCEPTION 'forbidden';
   END IF;
+  PERFORM set_config('private.residence_verify', 'on', true);
+  UPDATE public.profiles
+  SET residence_verified_at = timezone('utc', now())
+  WHERE id = requester
+    AND barangay IS NOT DISTINCT FROM marker;
+  PERFORM set_config('private.residence_verify', '', true);
   PERFORM set_config('private.routing_write', 'reconcile', true);
   UPDATE public.document_requests
   SET updated_at = timezone('utc', now())
-  WHERE id = p_id;
+  WHERE id = p_id
+    AND routing_status = 'held';
   PERFORM set_config('private.routing_write', '', true);
+  INSERT INTO public.routing_events (
+    record_kind, record_id, event_kind, to_barangay_id, to_status, rule, actor_id
+  )
+  SELECT 'clearance', d.id, 'assignment', d.queue_barangay_id, d.status, 'verified-residence', auth.uid()
+  FROM public.document_requests d
+  WHERE d.id = p_id
+    AND d.routing_status = 'canonical'
+    AND d.queue_barangay_id = place;
+  DELETE FROM public.routing_holds
+  WHERE record_kind = 'clearance'
+    AND record_id = p_id;
 END;
 $$;
 
@@ -1350,6 +1501,50 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION public.revoke_unassigned_review(p_user UUID)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = private, public, pg_temp
+AS $$
+BEGIN
+  IF public.get_user_role(auth.uid())::text IS DISTINCT FROM 'super_admin' THEN
+    RAISE EXCEPTION 'forbidden';
+  END IF;
+  DELETE FROM public.service_memberships
+  WHERE user_id = p_user
+    AND service = 'unassigned_review';
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION private.guard_role_grant()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = private, public, pg_temp
+AS $$
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RETURN COALESCE(NEW, OLD);
+  END IF;
+  IF public.get_user_role(auth.uid())::text = 'super_admin' THEN
+    RETURN COALESCE(NEW, OLD);
+  END IF;
+  IF TG_OP = 'UPDATE'
+     AND NEW.role IS NOT DISTINCT FROM OLD.role
+     AND NEW.barangay IS NOT DISTINCT FROM OLD.barangay
+     AND NEW.barangay_id IS NOT DISTINCT FROM OLD.barangay_id THEN
+    RETURN NEW;
+  END IF;
+  RAISE EXCEPTION 'forbidden';
+END;
+$$;
+
+DROP TRIGGER IF EXISTS tr_guard_role_grant ON public.user_roles;
+CREATE TRIGGER tr_guard_role_grant
+  BEFORE INSERT OR UPDATE OR DELETE ON public.user_roles
+  FOR EACH ROW EXECUTE FUNCTION private.guard_role_grant();
+
 REVOKE ALL ON FUNCTION private.has_unassigned_review() FROM PUBLIC;
 REVOKE ALL ON FUNCTION private.staff_verified_residence(UUID) FROM PUBLIC;
 REVOKE ALL ON FUNCTION private.sync_service_memberships() FROM PUBLIC;
@@ -1359,7 +1554,10 @@ REVOKE ALL ON FUNCTION private.guard_clearance_columns() FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.verify_resident_residence(UUID) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.refresh_clearance_routing(UUID) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.grant_unassigned_review(UUID) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.revoke_unassigned_review(UUID) FROM PUBLIC;
+REVOKE ALL ON FUNCTION private.guard_role_grant() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.verify_resident_residence(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.refresh_clearance_routing(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.grant_unassigned_review(UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.revoke_unassigned_review(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION private.has_unassigned_review() TO authenticated;
