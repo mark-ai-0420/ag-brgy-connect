@@ -146,7 +146,11 @@ const getDocumentRequests = createServerFn({ method: 'GET' }).handler(async () =
   const adminScope = assertAdminScope(admin_scope)
   const supabase = createSupabaseServerClient()
 
-  // Query document requests
+  if (adminScope === 'both') {
+    return { requests: [], adminScope }
+  }
+
+  // Membership policies already limit rows to the secretary queue.
   let query = supabase
     .from('document_requests')
     .select(
@@ -154,19 +158,13 @@ const getDocumentRequests = createServerFn({ method: 'GET' }).handler(async () =
     )
     .order('created_at', { ascending: false })
 
-  if (adminScope !== 'both') {
-    query = query.eq('barangay', adminScope)
-  }
-
   const { data: requests, error } = await query
 
   let mappedRequests: any[] = []
   if (!error && requests) {
     mappedRequests = requests.map((req) => {
       const prof = Array.isArray(req.profiles) ? req.profiles[0] : req.profiles
-      const ctrl =
-        req.control_number ||
-        `${req.barangay === 'daine_2' ? 'BD2-' : 'BD1-'}${req.id.slice(0, 8).toUpperCase()}`
+      const ctrl = req.control_number || req.id.slice(0, 8).toUpperCase()
       return {
         ...req,
         control_number: ctrl,
@@ -176,11 +174,10 @@ const getDocumentRequests = createServerFn({ method: 'GET' }).handler(async () =
       }
     })
   } else {
-    let fallbackQuery = supabase
+    const fallbackQuery = supabase
       .from('document_requests')
       .select('id, requester_id, document_type, purpose, status, notes, created_at, updated_at, barangay, control_number')
       .order('created_at', { ascending: false })
-    if (adminScope !== 'both') fallbackQuery = fallbackQuery.eq('barangay', adminScope)
     const [{ data: reqs }, { data: profs }] = await Promise.all([
       fallbackQuery,
       supabase.from('profiles').select('id, full_name, phone, address'),
@@ -188,9 +185,7 @@ const getDocumentRequests = createServerFn({ method: 'GET' }).handler(async () =
     const profMap = new Map((profs ?? []).map((p) => [p.id, p]))
     mappedRequests = (reqs ?? []).map((req) => {
       const prof = profMap.get(req.requester_id)
-      const ctrl =
-        req.control_number ||
-        `${req.barangay === 'daine_2' ? 'BD2-' : 'BD1-'}${req.id.slice(0, 8).toUpperCase()}`
+      const ctrl = req.control_number || req.id.slice(0, 8).toUpperCase()
       return {
         ...req,
         control_number: ctrl,
@@ -232,8 +227,8 @@ const updateRequestStatus = createServerFn({ method: 'POST' })
       throw new Error('Document request not found')
     }
 
-    if (adminScope !== 'both' && existing.barangay !== adminScope) {
-      throw new Error('Forbidden: Cannot modify document outside assigned jurisdiction')
+    if (adminScope === 'both') {
+      throw new Error('Forbidden: Municipal scope can read counts, not clearance rows')
     }
 
     const TERMINAL_STATUSES = ['resolved', 'cancelled', 'rejected', 'dismissed', 'completed']
@@ -658,7 +653,7 @@ function AdminDocumentsRoute() {
           ) : (
             <Badge variant="secondary" className="text-xs px-3 py-1.5 gap-1.5">
               <Layers className="h-3.5 w-3.5 text-primary" />
-              Dual-Barangay Master Scope
+              Counts only. Clearance text stays in each secretary queue.
             </Badge>
           )}
 

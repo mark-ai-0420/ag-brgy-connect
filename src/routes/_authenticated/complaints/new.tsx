@@ -2,7 +2,6 @@ import { createFileRoute, useNavigate, Link } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import { createSupabaseServerClient } from '#/lib/supabase.server'
 import { getAuthSession } from '#/server/auth'
-import { getTenantBarangay } from '#/server/tenant'
 import { useAuth } from '#/hooks/useAuth'
 import { z } from 'zod'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -106,8 +105,8 @@ const createComplaint = createServerFn({ method: 'POST' })
       throw new Error('Unauthorized')
     }
 
-    const tenant = await getTenantBarangay({ data: data.barangay })
-
+    // The database resolves a verified marker. An unknown marker is held
+    // rather than sent to a default barangay.
     const { data: inserted, error } = await supabase
       .from('complaints')
       .insert({
@@ -118,8 +117,8 @@ const createComplaint = createServerFn({ method: 'POST' })
         location: data.location || null,
         incident_date: data.incident_date || null,
         is_anonymous: data.is_anonymous,
-        barangay: tenant.slug,
-        barangay_id: tenant.id,
+        barangay: data.barangay,
+        barangay_id: null,
         status: 'pending',
         priority: 'medium',
       })
@@ -177,9 +176,11 @@ const updateComplaintPhoto = createServerFn({ method: 'POST' })
 const getResidentBarangay = createServerFn({ method: 'GET' }).handler(async () => {
   const supabase = createSupabaseServerClient()
   const { data: { user } } = await supabase.auth.getUser()
-  if (!user) return 'daine_1'
+  if (!user) return null
   const { data: profile } = await supabase.from('profiles').select('barangay').eq('id', user.id).single()
-  return (profile?.barangay as 'daine_1' | 'daine_2') || 'daine_1'
+  const marker = profile?.barangay
+  if (marker === 'daine_1' || marker === 'daine_2') return marker
+  return null
 })
 
 export const Route = createFileRoute('/_authenticated/complaints/new')({
@@ -261,7 +262,7 @@ function NewComplaintRoute() {
       location: '',
       incident_date: '',
       is_anonymous: false,
-      barangay: defaultBarangay,
+      barangay: defaultBarangay ?? '',
     },
   })
 

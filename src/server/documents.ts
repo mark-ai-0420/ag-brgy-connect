@@ -1,7 +1,6 @@
 import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
 import { createSupabaseServerClient } from '#/lib/supabase.server';
-import { getTenantBarangay } from '#/server/tenant';
 
 export interface TrackingStage {
   step: number;
@@ -46,8 +45,6 @@ const DOCUMENT_TITLES: Record<string, string> = {
   other: 'Barangay Certification',
 };
 
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 export const trackDocumentRequest = createServerFn({ method: 'POST' })
   .validator((data: unknown) =>
     z
@@ -66,24 +63,8 @@ export const trackDocumentRequest = createServerFn({ method: 'POST' })
         lookup_code: code,
       });
 
-      let records: any[] = [];
-      if (!rpcError && Array.isArray(rpcRows) && rpcRows.length > 0) {
-        records = rpcRows;
-      } else {
-        // 2. Direct query fallback
-        let query = supabase.from('document_requests').select('*');
-        if (UUID_REGEX.test(code)) {
-          query = query.eq('id', code);
-        } else {
-          query = query.ilike('control_number', code);
-        }
-        const { data: fallbackRecords, error: fallbackError } = await query.limit(1);
-        if (fallbackRecords && fallbackRecords.length > 0) {
-          records = fallbackRecords;
-        } else if (fallbackError && (!rpcRows || rpcRows.length === 0)) {
-          console.warn('Notice querying document request fallback:', fallbackError.message);
-        }
-      }
+      const records: any[] =
+        !rpcError && Array.isArray(rpcRows) && rpcRows.length > 0 ? rpcRows : [];
 
       if (!records || records.length === 0) {
         return {
@@ -93,11 +74,9 @@ export const trackDocumentRequest = createServerFn({ method: 'POST' })
       }
 
       const req = records[0];
-      const tenant = await getTenantBarangay({ data: req.barangay_id || req.barangay });
-      const barangayUnit = tenant.slug;
-      const barangayName = req.barangay_name || tenant.name;
-      const codePrefix = req.barangay_code_prefix || tenant.code_prefix || (req.barangay === 'daine_2' ? 'BD2' : 'BD1');
-      const ctrlNo = req.control_number || `${codePrefix}-${req.id.slice(0, 8).toUpperCase()}`;
+      const barangayUnit = req.barangay || '';
+      const barangayName = req.barangay_name || 'Issuer not verified';
+      const ctrlNo = req.control_number || req.id;
       const docTitle = DOCUMENT_TITLES[req.document_type] || req.document_type.replace(/_/g, ' ').toUpperCase();
 
       let statusLabel = 'Submitted';
@@ -161,9 +140,11 @@ export const trackDocumentRequest = createServerFn({ method: 'POST' })
       ];
 
       const hallInfo = {
-        address: `${tenant.name} Hall, ${tenant.municipality}, ${tenant.province}`,
+        address: req.barangay_name
+          ? `${req.barangay_name} Hall, Indang, Cavite`
+          : 'Issuing barangay hall not verified',
         hours: 'Monday – Friday: 8:00 AM – 5:00 PM',
-        contact: tenant.emergency_hotline || tenant.police_hotline || '(046) 415-0100',
+        contact: 'Use the issuing barangay hall listed on the document',
       };
 
       return {

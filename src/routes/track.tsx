@@ -883,10 +883,10 @@ function TrackDocumentRoute() {
 
                     <div>
                       <span className="text-xs font-semibold text-muted-foreground block mb-1">
-                        Declared Purpose
+                        Historic issuer
                       </span>
                       <span className="text-sm font-semibold text-foreground">
-                        {req.purpose || 'General / Official Civic Transaction'}
+                        {req.barangay_name}
                       </span>
                     </div>
 

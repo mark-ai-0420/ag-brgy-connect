@@ -36,8 +36,9 @@ export interface VerifiedDocument {
   notes?: string | null
   created_at: string
   updated_at?: string
-  resident_name?: string
-  barangay?: 'daine_1' | 'daine_2' | 'both' | null
+  resident_name?: string | null
+  barangay?: string | null
+  barangay_name?: string | null
 }
 
 const DOC_TYPE_LABELS: Record<string, string> = {
@@ -103,35 +104,7 @@ const getVerificationData = createServerFn({ method: 'GET' })
         return rpcRows[0] as VerifiedDocument
       }
 
-      // 2. Fallback direct query
-      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawId)
-      let query = supabase
-        .from('document_requests')
-        .select('id, control_number, requester_id, document_type, status, created_at, updated_at, barangay, purpose, notes, profiles(full_name)')
-
-      if (isUuid) {
-        query = query.eq('id', rawId)
-      } else {
-        query = query.ilike('control_number', rawId)
-      }
-
-      const { data: request, error: directError } = await query.maybeSingle()
-
-      if (directError || !request) {
-        return null
-      }
-
-      const residentName = Array.isArray(request.profiles)
-        ? (request.profiles[0] as any)?.full_name
-        : (request.profiles as any)?.full_name
-
-      const { requester_id: _strippedId, profiles: _strippedProfiles, ...cleanRequest } = request
-
-      return {
-        ...cleanRequest,
-        control_number: request.control_number || `BD1-${request.id.slice(0, 8).toUpperCase()}`,
-        resident_name: residentName || 'Bona Fide Resident',
-      } as VerifiedDocument
+      return null
     } catch (err) {
       console.error('Error during document verification:', err)
       return null
@@ -147,7 +120,7 @@ function VerifyRoute() {
   const request = Route.useLoaderData()
   const [hasCopied, setHasCopied] = useState(false)
 
-  const controlNumber = request?.control_number || (request?.id ? `BD1-${request.id.slice(0, 8).toUpperCase()}` : '')
+  const controlNumber = request?.control_number || request?.id || ''
 
   // Generate deterministic digital verification hash for display
   const digitalFingerprint = useMemo(() => {
@@ -352,7 +325,7 @@ function VerifyRoute() {
                       <User className="h-3 w-3 text-primary" /> Resident / Bearer
                     </span>
                     <p className="text-sm font-black text-foreground font-mono">
-                      {request.resident_name || 'Bona Fide Resident'}
+                      {request.resident_name || 'Not shown on public verification'}
                     </p>
                   </div>
 
@@ -372,11 +345,9 @@ function VerifyRoute() {
                       <Building2 className="h-3 w-3 text-primary" /> Issuing Barangay Jurisdiction
                     </span>
                     <p className="text-xs font-bold text-foreground">
-                      {request.barangay === 'daine_1'
-                        ? 'Barangay Daine 1, Indang, Cavite'
-                        : request.barangay === 'daine_2'
-                          ? 'Barangay Daine 2, Indang, Cavite'
-                          : 'Barangay Daine Unified, Indang, Cavite'}
+                      {request.barangay_name
+                        || request.barangay
+                        || 'Issuer not verified'}
                     </p>
                   </div>
 

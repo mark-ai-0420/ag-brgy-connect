@@ -1,0 +1,1055 @@
+-- Canonical complaint and clearance routing for Daine I and Daine II.
+-- PSGC text is the verified public identifier recorded for these two units
+-- (Daine I 0402110012, Daine II 0402110033). It is stored as text so the
+-- leading zero is preserved. This migration does not change is_active or any
+-- other live rollout column, and it does not rewrite stored issuer text,
+-- control numbers, or request ids.
+-- Ambiguous markers are held. They are not assigned to either Daine unit.
+
+CREATE SCHEMA IF NOT EXISTS private;
+REVOKE ALL ON SCHEMA private FROM PUBLIC;
+
+ALTER TABLE public.barangays
+  ADD COLUMN IF NOT EXISTS psgc_code TEXT;
+
+-- Align the stable internal UUIDs with the verified PSGC text. Do not touch
+-- rollout, naming, or map columns.
+UPDATE public.barangays
+SET psgc_code = '0402110012'
+WHERE id = '11111111-1111-1111-1111-111111111111'
+  AND (psgc_code IS NULL OR psgc_code = '0402110012');
+
+UPDATE public.barangays
+SET psgc_code = '0402110033'
+WHERE id = '22222222-2222-2222-2222-222222222222'
+  AND (psgc_code IS NULL OR psgc_code = '0402110033');
+
+CREATE UNIQUE INDEX IF NOT EXISTS barangays_psgc_code_key
+  ON public.barangays (psgc_code);
+
+ALTER TABLE public.barangays
+  DROP CONSTRAINT IF EXISTS barangays_psgc_code_format;
+
+ALTER TABLE public.barangays
+  ADD CONSTRAINT barangays_psgc_code_format
+  CHECK (psgc_code IS NULL OR psgc_code ~ '^[0-9]{10}$');
+
+CREATE TABLE IF NOT EXISTS public.barangay_legacy_markers (
+  marker TEXT PRIMARY KEY,
+  barangay_id UUID NOT NULL REFERENCES public.barangays (id) ON DELETE RESTRICT,
+  verified BOOLEAN NOT NULL DEFAULT true,
+  CONSTRAINT barangay_legacy_markers_verified CHECK (verified)
+);
+
+CREATE INDEX IF NOT EXISTS idx_barangay_legacy_markers_barangay
+  ON public.barangay_legacy_markers (barangay_id);
+
+INSERT INTO public.barangay_legacy_markers (marker, barangay_id)
+VALUES
+  ('daine_1', '11111111-1111-1111-1111-111111111111'),
+  ('daine-1', '11111111-1111-1111-1111-111111111111'),
+  ('daine1', '11111111-1111-1111-1111-111111111111'),
+  ('daine 1', '11111111-1111-1111-1111-111111111111'),
+  ('barangay daine 1', '11111111-1111-1111-1111-111111111111'),
+  ('bd1', '11111111-1111-1111-1111-111111111111'),
+  ('daine_2', '22222222-2222-2222-2222-222222222222'),
+  ('daine-2', '22222222-2222-2222-2222-222222222222'),
+  ('daine2', '22222222-2222-2222-2222-222222222222'),
+  ('daine 2', '22222222-2222-2222-2222-222222222222'),
+  ('barangay daine 2', '22222222-2222-2222-2222-222222222222'),
+  ('bd2', '22222222-2222-2222-2222-222222222222')
+ON CONFLICT (marker) DO UPDATE
+SET barangay_id = EXCLUDED.barangay_id,
+    verified = true;
+
+CREATE TABLE IF NOT EXISTS public.service_memberships (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES auth.users (id) ON DELETE CASCADE,
+  barangay_id UUID NOT NULL REFERENCES public.barangays (id) ON DELETE RESTRICT,
+  service TEXT NOT NULL CHECK (service IN ('complaint_triage', 'secretary', 'venue_review')),
+  role TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc', now()),
+  UNIQUE (user_id, barangay_id, service)
+);
+
+CREATE INDEX IF NOT EXISTS idx_service_memberships_lookup
+  ON public.service_memberships (user_id, service, barangay_id);
+
+-- 'both' and any unrecognized marker are not a membership. That avoids a
+-- silent grant on one Daine unit.
+INSERT INTO public.service_memberships (user_id, barangay_id, service, role)
+SELECT ur.user_id, m.barangay_id, svc.service, ur.role::text
+FROM public.user_roles ur
+JOIN public.barangay_legacy_markers m
+  ON m.marker = lower(btrim(ur.barangay))
+CROSS JOIN (
+  VALUES ('complaint_triage'), ('secretary')
+) AS svc(service)
+WHERE ur.role::text IN ('admin', 'moderator')
+ON CONFLICT (user_id, barangay_id, service) DO NOTHING;
+
+INSERT INTO public.service_memberships (user_id, barangay_id, service, role)
+SELECT ur.user_id, m.barangay_id, 'venue_review', ur.role::text
+FROM public.user_roles ur
+JOIN public.barangay_legacy_markers m
+  ON m.marker = lower(btrim(ur.barangay))
+WHERE ur.role::text = 'admin'
+ON CONFLICT (user_id, barangay_id, service) DO NOTHING;
+
+ALTER TABLE public.complaints
+  ADD COLUMN IF NOT EXISTS service_barangay_id UUID REFERENCES public.barangays (id) ON DELETE RESTRICT,
+  ADD COLUMN IF NOT EXISTS home_barangay_id UUID REFERENCES public.barangays (id) ON DELETE RESTRICT,
+  ADD COLUMN IF NOT EXISTS routing_status TEXT NOT NULL DEFAULT 'unreconciled',
+  ADD COLUMN IF NOT EXISTS routing_rule TEXT;
+
+ALTER TABLE public.complaints
+  DROP CONSTRAINT IF EXISTS complaints_routing_status_check;
+
+ALTER TABLE public.complaints
+  ADD CONSTRAINT complaints_routing_status_check
+  CHECK (routing_status IN ('unreconciled', 'canonical', 'held', 'venue_review'));
+
+CREATE INDEX IF NOT EXISTS idx_complaints_service_routing
+  ON public.complaints (service_barangay_id, routing_status);
+
+ALTER TABLE public.document_requests
+  ADD COLUMN IF NOT EXISTS residence_barangay_id UUID REFERENCES public.barangays (id) ON DELETE RESTRICT,
+  ADD COLUMN IF NOT EXISTS issuer_barangay_id UUID REFERENCES public.barangays (id) ON DELETE RESTRICT,
+  ADD COLUMN IF NOT EXISTS routing_status TEXT NOT NULL DEFAULT 'unreconciled',
+  ADD COLUMN IF NOT EXISTS routing_rule TEXT;
+
+ALTER TABLE public.document_requests
+  DROP CONSTRAINT IF EXISTS document_requests_routing_status_check;
+
+ALTER TABLE public.document_requests
+  ADD CONSTRAINT document_requests_routing_status_check
+  CHECK (routing_status IN ('unreconciled', 'canonical', 'held', 'venue_review'));
+
+CREATE INDEX IF NOT EXISTS idx_document_requests_residence_routing
+  ON public.document_requests (residence_barangay_id, routing_status);
+
+CREATE TABLE IF NOT EXISTS public.routing_events (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  record_kind TEXT NOT NULL CHECK (record_kind IN ('complaint', 'clearance')),
+  record_id UUID NOT NULL,
+  event_kind TEXT NOT NULL CHECK (event_kind IN ('assignment', 'status', 'transfer')),
+  from_barangay_id UUID,
+  to_barangay_id UUID,
+  from_status TEXT,
+  to_status TEXT,
+  rule TEXT NOT NULL,
+  actor_id UUID,
+  acknowledged_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc', now())
+);
+
+CREATE INDEX IF NOT EXISTS idx_routing_events_record
+  ON public.routing_events (record_kind, record_id, created_at);
+
+CREATE TABLE IF NOT EXISTS public.routing_holds (
+  record_kind TEXT NOT NULL CHECK (record_kind IN ('complaint', 'clearance')),
+  record_id UUID NOT NULL,
+  reason TEXT NOT NULL,
+  legacy_marker TEXT,
+  prior_barangay_id UUID,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc', now()),
+  PRIMARY KEY (record_kind, record_id)
+);
+
+CREATE TABLE IF NOT EXISTS public.routing_reconcile_snapshots (
+  record_kind TEXT NOT NULL CHECK (record_kind IN ('complaint', 'clearance')),
+  record_id UUID NOT NULL,
+  issuer_text TEXT,
+  barangay_id UUID,
+  taken_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc', now()),
+  PRIMARY KEY (record_kind, record_id)
+);
+
+CREATE OR REPLACE FUNCTION private.resolve_verified_barangay(p_marker TEXT)
+RETURNS UUID
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = private, public, pg_temp
+AS $$
+  -- The argument must stay qualified. A bare marker name is the table column,
+  -- so the comparison would match every row and return the first Daine unit.
+  SELECT m.barangay_id
+  FROM public.barangay_legacy_markers m
+  WHERE m.verified
+    AND m.marker = lower(btrim(p_marker))
+  LIMIT 1
+$$;
+
+CREATE OR REPLACE FUNCTION private.legacy_marker_for(barangay UUID)
+RETURNS TEXT
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = private, public, pg_temp
+AS $$
+  SELECT CASE
+    WHEN barangay = '11111111-1111-1111-1111-111111111111'::uuid THEN 'daine_1'
+    WHEN barangay = '22222222-2222-2222-2222-222222222222'::uuid THEN 'daine_2'
+    ELSE NULL
+  END
+$$;
+
+CREATE OR REPLACE FUNCTION private.has_service(p_service TEXT, p_barangay UUID)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = private, public, pg_temp
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.service_memberships m
+    WHERE m.user_id = auth.uid()
+      AND m.service = p_service
+      AND m.barangay_id = p_barangay
+  )
+$$;
+
+CREATE OR REPLACE FUNCTION private.route_complaint_before()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = private, public, pg_temp
+AS $$
+DECLARE
+  mode TEXT := current_setting('private.routing_write', true);
+  resolved UUID;
+  formal BOOLEAN;
+BEGIN
+  formal := NEW.category IN ('Boundary / Property', 'Dispute / Blotter');
+
+  IF TG_OP = 'UPDATE' AND mode = 'restore' THEN
+    NEW.barangay := OLD.barangay;
+    NEW.barangay_id := OLD.barangay_id;
+    RETURN NEW;
+  END IF;
+
+  IF TG_OP = 'UPDATE' AND mode = 'transfer' THEN
+    NEW.barangay := OLD.barangay;
+    RETURN NEW;
+  END IF;
+
+  IF TG_OP = 'UPDATE'
+     AND mode IS DISTINCT FROM 'reconcile'
+     AND OLD.routing_status IS NOT NULL
+     AND OLD.routing_status <> 'unreconciled' THEN
+    NEW.service_barangay_id := OLD.service_barangay_id;
+    NEW.home_barangay_id := OLD.home_barangay_id;
+    NEW.routing_status := OLD.routing_status;
+    NEW.routing_rule := OLD.routing_rule;
+    NEW.barangay := OLD.barangay;
+    NEW.barangay_id := OLD.barangay_id;
+    RETURN NEW;
+  END IF;
+
+  resolved := private.resolve_verified_barangay(
+    CASE WHEN TG_OP = 'UPDATE' AND mode = 'reconcile' THEN OLD.barangay ELSE NEW.barangay END
+  );
+
+  IF TG_OP = 'UPDATE' AND mode = 'reconcile' THEN
+    NEW.barangay := OLD.barangay;
+  END IF;
+
+  NEW.home_barangay_id := private.resolve_verified_barangay(
+    (SELECT p.barangay FROM public.profiles p WHERE p.id = NEW.complainant_id)
+  );
+  NEW.barangay_id := resolved;
+
+  IF formal AND resolved IS NOT NULL THEN
+    NEW.service_barangay_id := resolved;
+    NEW.routing_status := 'venue_review';
+    NEW.routing_rule := 'formal-dispute-confirmed-jurisdiction';
+  ELSIF formal THEN
+    NEW.service_barangay_id := NULL;
+    NEW.routing_status := 'held';
+    NEW.routing_rule := 'formal-dispute-unconfirmed';
+  ELSIF resolved IS NOT NULL THEN
+    NEW.service_barangay_id := resolved;
+    NEW.routing_status := 'canonical';
+    NEW.routing_rule := 'confirmed-service-jurisdiction';
+  ELSE
+    NEW.service_barangay_id := NULL;
+    NEW.routing_status := 'held';
+    NEW.routing_rule := 'held-ambiguous-marker';
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION private.route_clearance_before()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = private, public, pg_temp
+AS $$
+DECLARE
+  mode TEXT := current_setting('private.routing_write', true);
+  residence UUID;
+  issuer UUID;
+BEGIN
+  IF TG_OP = 'UPDATE' AND mode = 'restore' THEN
+    NEW.barangay := OLD.barangay;
+    NEW.barangay_id := OLD.barangay_id;
+    NEW.control_number := OLD.control_number;
+    RETURN NEW;
+  END IF;
+
+  IF TG_OP = 'UPDATE' AND mode = 'transfer' THEN
+    NEW.barangay := OLD.barangay;
+    NEW.control_number := OLD.control_number;
+    RETURN NEW;
+  END IF;
+
+  IF TG_OP = 'UPDATE'
+     AND mode IS DISTINCT FROM 'reconcile'
+     AND OLD.routing_status IS NOT NULL
+     AND OLD.routing_status <> 'unreconciled' THEN
+    NEW.residence_barangay_id := OLD.residence_barangay_id;
+    NEW.issuer_barangay_id := OLD.issuer_barangay_id;
+    NEW.routing_status := OLD.routing_status;
+    NEW.routing_rule := OLD.routing_rule;
+    NEW.barangay := OLD.barangay;
+    NEW.barangay_id := OLD.barangay_id;
+    NEW.control_number := OLD.control_number;
+    RETURN NEW;
+  END IF;
+
+  residence := private.resolve_verified_barangay(
+    (SELECT p.barangay FROM public.profiles p WHERE p.id = NEW.requester_id)
+  );
+  issuer := private.resolve_verified_barangay(
+    CASE WHEN TG_OP = 'UPDATE' THEN OLD.barangay ELSE NEW.barangay END
+  );
+
+  IF TG_OP = 'INSERT' THEN
+    -- A new clearance takes its issuer from verified residence, never from a
+    -- submitted device or form location. An unverified residence gets no issuer.
+    IF residence IS NOT NULL THEN
+      NEW.barangay := private.legacy_marker_for(residence);
+      NEW.barangay_id := residence;
+      issuer := residence;
+    ELSE
+      NEW.barangay := NULL;
+      NEW.barangay_id := NULL;
+      issuer := NULL;
+    END IF;
+  ELSE
+    NEW.barangay := OLD.barangay;
+    NEW.control_number := OLD.control_number;
+    NEW.barangay_id := issuer;
+  END IF;
+
+  NEW.issuer_barangay_id := issuer;
+  NEW.residence_barangay_id := residence;
+
+  IF residence IS NOT NULL THEN
+    NEW.routing_status := 'canonical';
+    NEW.routing_rule := 'verified-residence';
+  ELSE
+    NEW.routing_status := 'held';
+    NEW.routing_rule := 'held-unverified-residence';
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION private.record_assignment_event()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = private, public, pg_temp
+AS $$
+DECLARE
+  kind TEXT;
+  destination UUID;
+BEGIN
+  -- Do not read a column in an unused CASE arm. Clearances have no service column.
+  IF TG_TABLE_NAME = 'complaints' THEN
+    kind := 'complaint';
+    destination := NEW.service_barangay_id;
+  ELSE
+    kind := 'clearance';
+    destination := NEW.residence_barangay_id;
+  END IF;
+  INSERT INTO public.routing_events (
+    record_kind, record_id, event_kind, to_barangay_id, to_status, rule, actor_id
+  )
+  VALUES (kind, NEW.id, 'assignment', destination, NEW.status, NEW.routing_rule, auth.uid());
+
+  IF NEW.routing_status = 'held' THEN
+    INSERT INTO public.routing_holds (record_kind, record_id, reason, legacy_marker, prior_barangay_id)
+    VALUES (kind, NEW.id, NEW.routing_rule, NEW.barangay, NULL)
+    ON CONFLICT (record_kind, record_id) DO UPDATE
+    SET reason = EXCLUDED.reason,
+        legacy_marker = EXCLUDED.legacy_marker;
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION private.record_status_event()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = private, public, pg_temp
+AS $$
+DECLARE
+  kind TEXT;
+  place UUID;
+BEGIN
+  IF TG_TABLE_NAME = 'complaints' THEN
+    kind := 'complaint';
+    place := NEW.service_barangay_id;
+  ELSE
+    kind := 'clearance';
+    place := NEW.residence_barangay_id;
+  END IF;
+  IF OLD.status IS NOT DISTINCT FROM NEW.status THEN
+    RETURN NEW;
+  END IF;
+
+  INSERT INTO public.routing_events (
+    record_kind, record_id, event_kind, from_barangay_id, to_barangay_id,
+    from_status, to_status, rule, actor_id
+  )
+  VALUES (
+    kind, NEW.id, 'status', place, place, OLD.status, NEW.status, 'status-transition', auth.uid()
+  );
+
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS tr_route_complaint_before ON public.complaints;
+CREATE TRIGGER tr_route_complaint_before
+  BEFORE INSERT OR UPDATE ON public.complaints
+  FOR EACH ROW EXECUTE FUNCTION private.route_complaint_before();
+
+DROP TRIGGER IF EXISTS tr_route_clearance_before ON public.document_requests;
+CREATE TRIGGER tr_route_clearance_before
+  BEFORE INSERT OR UPDATE ON public.document_requests
+  FOR EACH ROW EXECUTE FUNCTION private.route_clearance_before();
+
+DROP TRIGGER IF EXISTS tr_complaint_assignment_event ON public.complaints;
+CREATE TRIGGER tr_complaint_assignment_event
+  AFTER INSERT ON public.complaints
+  FOR EACH ROW EXECUTE FUNCTION private.record_assignment_event();
+
+DROP TRIGGER IF EXISTS tr_clearance_assignment_event ON public.document_requests;
+CREATE TRIGGER tr_clearance_assignment_event
+  AFTER INSERT ON public.document_requests
+  FOR EACH ROW EXECUTE FUNCTION private.record_assignment_event();
+
+DROP TRIGGER IF EXISTS tr_complaint_status_event ON public.complaints;
+CREATE TRIGGER tr_complaint_status_event
+  AFTER UPDATE OF status ON public.complaints
+  FOR EACH ROW EXECUTE FUNCTION private.record_status_event();
+
+DROP TRIGGER IF EXISTS tr_clearance_status_event ON public.document_requests;
+CREATE TRIGGER tr_clearance_status_event
+  AFTER UPDATE OF status ON public.document_requests
+  FOR EACH ROW EXECUTE FUNCTION private.record_status_event();
+
+CREATE OR REPLACE FUNCTION private.reconcile_daine_routing()
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = private, public, pg_temp
+AS $$
+BEGIN
+  INSERT INTO public.routing_reconcile_snapshots (record_kind, record_id, issuer_text, barangay_id)
+  SELECT 'complaint', id, barangay, barangay_id
+  FROM public.complaints
+  ON CONFLICT (record_kind, record_id) DO NOTHING;
+
+  INSERT INTO public.routing_reconcile_snapshots (record_kind, record_id, issuer_text, barangay_id)
+  SELECT 'clearance', id, barangay, barangay_id
+  FROM public.document_requests
+  ON CONFLICT (record_kind, record_id) DO NOTHING;
+
+  PERFORM set_config('private.routing_write', 'reconcile', true);
+
+  UPDATE public.complaints
+  SET updated_at = updated_at
+  WHERE routing_status = 'unreconciled';
+
+  UPDATE public.document_requests
+  SET updated_at = updated_at
+  WHERE routing_status = 'unreconciled';
+
+  PERFORM set_config('private.routing_write', '', true);
+
+  INSERT INTO public.routing_holds (record_kind, record_id, reason, legacy_marker, prior_barangay_id)
+  SELECT 'complaint', c.id, c.routing_rule, s.issuer_text, s.barangay_id
+  FROM public.complaints c
+  JOIN public.routing_reconcile_snapshots s
+    ON s.record_kind = 'complaint' AND s.record_id = c.id
+  WHERE c.routing_status = 'held'
+  ON CONFLICT (record_kind, record_id) DO UPDATE
+  SET reason = EXCLUDED.reason,
+      legacy_marker = EXCLUDED.legacy_marker,
+      prior_barangay_id = EXCLUDED.prior_barangay_id;
+
+  INSERT INTO public.routing_holds (record_kind, record_id, reason, legacy_marker, prior_barangay_id)
+  SELECT 'clearance', d.id, d.routing_rule, s.issuer_text, s.barangay_id
+  FROM public.document_requests d
+  JOIN public.routing_reconcile_snapshots s
+    ON s.record_kind = 'clearance' AND s.record_id = d.id
+  WHERE d.routing_status = 'held'
+  ON CONFLICT (record_kind, record_id) DO UPDATE
+  SET reason = EXCLUDED.reason,
+      legacy_marker = EXCLUDED.legacy_marker,
+      prior_barangay_id = EXCLUDED.prior_barangay_id;
+
+  DELETE FROM public.routing_holds h
+  USING public.complaints c
+  WHERE h.record_kind = 'complaint'
+    AND h.record_id = c.id
+    AND c.routing_status <> 'held';
+
+  DELETE FROM public.routing_holds h
+  USING public.document_requests d
+  WHERE h.record_kind = 'clearance'
+    AND h.record_id = d.id
+    AND d.routing_status <> 'held';
+
+  INSERT INTO public.routing_events (record_kind, record_id, event_kind, to_barangay_id, to_status, rule)
+  SELECT 'complaint', c.id, 'assignment', c.service_barangay_id, c.status, c.routing_rule
+  FROM public.complaints c
+  WHERE NOT EXISTS (
+    SELECT 1 FROM public.routing_events e
+    WHERE e.record_kind = 'complaint'
+      AND e.record_id = c.id
+      AND e.event_kind = 'assignment'
+  );
+
+  INSERT INTO public.routing_events (record_kind, record_id, event_kind, to_barangay_id, to_status, rule)
+  SELECT 'clearance', d.id, 'assignment', d.residence_barangay_id, d.status, d.routing_rule
+  FROM public.document_requests d
+  WHERE NOT EXISTS (
+    SELECT 1 FROM public.routing_events e
+    WHERE e.record_kind = 'clearance'
+      AND e.record_id = d.id
+      AND e.event_kind = 'assignment'
+  );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION private.restore_routing_assignment(p_kind TEXT, p_id UUID)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = private, public, pg_temp
+AS $$
+BEGIN
+  IF p_kind NOT IN ('complaint', 'clearance') THEN
+    RAISE EXCEPTION 'unknown record kind';
+  END IF;
+
+  PERFORM set_config('private.routing_write', 'restore', true);
+
+  IF p_kind = 'complaint' THEN
+    UPDATE public.complaints
+    SET service_barangay_id = NULL,
+        home_barangay_id = NULL,
+        routing_status = 'unreconciled',
+        routing_rule = NULL
+    WHERE id = p_id;
+  ELSE
+    UPDATE public.document_requests
+    SET residence_barangay_id = NULL,
+        issuer_barangay_id = NULL,
+        routing_status = 'unreconciled',
+        routing_rule = NULL
+    WHERE id = p_id;
+  END IF;
+
+  PERFORM set_config('private.routing_write', '', true);
+
+  DELETE FROM public.routing_events
+  WHERE record_kind = p_kind
+    AND record_id = p_id
+    AND event_kind = 'assignment';
+
+  DELETE FROM public.routing_holds
+  WHERE record_kind = p_kind
+    AND record_id = p_id;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.transfer_routed_record(
+  p_kind TEXT,
+  p_id UUID,
+  p_to UUID,
+  p_rule TEXT
+)
+RETURNS UUID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = private, public, pg_temp
+AS $$
+DECLARE
+  actor UUID := auth.uid();
+  from_barangay UUID;
+  from_status TEXT;
+  event_id UUID;
+  updated_count INTEGER;
+BEGIN
+  IF actor IS NULL THEN
+    RAISE EXCEPTION 'forbidden';
+  END IF;
+  IF p_kind NOT IN ('complaint', 'clearance') THEN
+    RAISE EXCEPTION 'unknown record kind';
+  END IF;
+  IF p_rule IS NULL OR length(btrim(p_rule)) = 0 OR length(p_rule) > 200 THEN
+    RAISE EXCEPTION 'rule is required';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1
+    FROM public.barangays b
+    WHERE b.id = p_to
+      AND b.psgc_code IS NOT NULL
+      AND b.is_active
+  ) THEN
+    RAISE EXCEPTION 'destination is not a canonical active barangay';
+  END IF;
+  IF NOT private.has_service('venue_review', p_to) THEN
+    RAISE EXCEPTION 'forbidden';
+  END IF;
+
+  IF p_kind = 'complaint' THEN
+    SELECT c.service_barangay_id, c.status
+    INTO from_barangay, from_status
+    FROM public.complaints c
+    WHERE c.id = p_id
+    FOR UPDATE;
+  ELSE
+    SELECT d.residence_barangay_id, d.status
+    INTO from_barangay, from_status
+    FROM public.document_requests d
+    WHERE d.id = p_id
+    FOR UPDATE;
+  END IF;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'record not found';
+  END IF;
+
+  PERFORM set_config('private.routing_write', 'transfer', true);
+
+  IF p_kind = 'complaint' THEN
+    UPDATE public.complaints
+    SET service_barangay_id = p_to,
+        routing_status = CASE
+          WHEN category IN ('Boundary / Property', 'Dispute / Blotter') THEN 'venue_review'
+          ELSE 'canonical'
+        END,
+        routing_rule = btrim(p_rule)
+    WHERE id = p_id;
+    GET DIAGNOSTICS updated_count = ROW_COUNT;
+  ELSE
+    UPDATE public.document_requests
+    SET residence_barangay_id = p_to,
+        routing_status = 'canonical',
+        routing_rule = btrim(p_rule)
+    WHERE id = p_id;
+    GET DIAGNOSTICS updated_count = ROW_COUNT;
+  END IF;
+
+  IF updated_count <> 1 THEN
+    RAISE EXCEPTION 'record not found';
+  END IF;
+
+  PERFORM set_config('private.routing_write', '', true);
+
+  -- The event records the places, the rule, and the acknowledgment time.
+  -- It does not read or store the complaint or clearance narrative.
+  INSERT INTO public.routing_events (
+    record_kind, record_id, event_kind, from_barangay_id, to_barangay_id,
+    to_status, rule, actor_id, acknowledged_at
+  )
+  VALUES (
+    p_kind, p_id, 'transfer', from_barangay, p_to, from_status,
+    btrim(p_rule), actor, timezone('utc', now())
+  )
+  RETURNING id INTO event_id;
+
+  DELETE FROM public.routing_holds
+  WHERE record_kind = p_kind
+    AND record_id = p_id;
+
+  RETURN event_id;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.list_routing_holds()
+RETURNS TABLE (
+  record_kind TEXT,
+  record_id UUID,
+  reason TEXT,
+  legacy_marker TEXT,
+  created_at TIMESTAMPTZ
+)
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = private, public, pg_temp
+AS $$
+BEGIN
+  IF auth.uid() IS NULL OR NOT EXISTS (
+    SELECT 1
+    FROM public.service_memberships m
+    WHERE m.user_id = auth.uid()
+      AND m.service = 'venue_review'
+  ) THEN
+    RAISE EXCEPTION 'forbidden';
+  END IF;
+
+  RETURN QUERY
+  SELECT h.record_kind, h.record_id, h.reason, h.legacy_marker, h.created_at
+  FROM public.routing_holds h
+  ORDER BY h.created_at;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.municipal_routing_counts()
+RETURNS TABLE (
+  record_kind TEXT,
+  barangay_id UUID,
+  routing_status TEXT,
+  status TEXT,
+  row_count BIGINT
+)
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = private, public, pg_temp
+AS $$
+BEGIN
+  IF auth.uid() IS NULL OR NOT (
+    public.get_user_role(auth.uid())::text = 'super_admin'
+    OR EXISTS (
+      SELECT 1
+      FROM public.user_roles ur
+      WHERE ur.user_id = auth.uid()
+        AND ur.role::text IN ('admin', 'moderator')
+        AND lower(btrim(ur.barangay)) IN ('both', 'all')
+    )
+  ) THEN
+    RAISE EXCEPTION 'forbidden';
+  END IF;
+
+  RETURN QUERY
+  SELECT 'complaint'::text, c.service_barangay_id, c.routing_status, c.status, count(*)::bigint
+  FROM public.complaints c
+  GROUP BY c.service_barangay_id, c.routing_status, c.status
+  UNION ALL
+  SELECT 'clearance'::text, d.residence_barangay_id, d.routing_status, d.status, count(*)::bigint
+  FROM public.document_requests d
+  GROUP BY d.residence_barangay_id, d.routing_status, d.status;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION private.resolve_verified_barangay(TEXT) FROM PUBLIC;
+REVOKE ALL ON FUNCTION private.legacy_marker_for(UUID) FROM PUBLIC;
+REVOKE ALL ON FUNCTION private.has_service(TEXT, UUID) FROM PUBLIC;
+REVOKE ALL ON FUNCTION private.route_complaint_before() FROM PUBLIC;
+REVOKE ALL ON FUNCTION private.route_clearance_before() FROM PUBLIC;
+REVOKE ALL ON FUNCTION private.record_assignment_event() FROM PUBLIC;
+REVOKE ALL ON FUNCTION private.record_status_event() FROM PUBLIC;
+REVOKE ALL ON FUNCTION private.reconcile_daine_routing() FROM PUBLIC;
+REVOKE ALL ON FUNCTION private.restore_routing_assignment(TEXT, UUID) FROM PUBLIC;
+
+REVOKE ALL ON FUNCTION public.transfer_routed_record(TEXT, UUID, UUID, TEXT) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.list_routing_holds() FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.municipal_routing_counts() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.transfer_routed_record(TEXT, UUID, UUID, TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.list_routing_holds() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.municipal_routing_counts() TO authenticated;
+
+GRANT USAGE ON SCHEMA private TO authenticated;
+GRANT EXECUTE ON FUNCTION private.has_service(TEXT, UUID) TO authenticated;
+GRANT SELECT ON public.service_memberships TO authenticated;
+GRANT SELECT ON public.barangay_legacy_markers TO anon, authenticated;
+
+SELECT private.reconcile_daine_routing();
+
+-- Public verification returns the stored issuer label only. It does not invent
+-- a Daine name, and it does not return purpose, notes, or the resident name.
+DROP FUNCTION IF EXISTS public.get_verified_document(TEXT);
+CREATE OR REPLACE FUNCTION public.get_verified_document(lookup_code TEXT)
+RETURNS TABLE (
+  id UUID,
+  control_number TEXT,
+  document_type TEXT,
+  status TEXT,
+  barangay TEXT,
+  barangay_id UUID,
+  barangay_name TEXT,
+  barangay_code_prefix TEXT,
+  purpose TEXT,
+  notes TEXT,
+  created_at TIMESTAMPTZ,
+  updated_at TIMESTAMPTZ,
+  resident_name TEXT
+)
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = private, public, pg_temp
+AS $$
+DECLARE
+  v_trimmed TEXT := btrim(lookup_code);
+  v_is_uuid BOOLEAN;
+BEGIN
+  v_is_uuid := v_trimmed ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
+
+  RETURN QUERY
+  SELECT
+    dr.id,
+    dr.control_number,
+    dr.document_type::text,
+    dr.status::text,
+    dr.barangay::text,
+    dr.issuer_barangay_id,
+    b.name,
+    b.code_prefix,
+    NULL::text,
+    NULL::text,
+    dr.created_at,
+    dr.updated_at,
+    NULL::text
+  FROM public.document_requests dr
+  LEFT JOIN public.barangays b ON b.id = dr.issuer_barangay_id
+  WHERE
+    (v_is_uuid AND dr.id = v_trimmed::uuid)
+    OR (
+      dr.control_number IS NOT NULL
+      AND lower(dr.control_number) = lower(v_trimmed)
+    )
+  ORDER BY dr.created_at DESC
+  LIMIT 1;
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.get_verified_document(TEXT) TO anon, authenticated, service_role;
+
+ALTER TABLE public.service_memberships ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.barangay_legacy_markers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.routing_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.routing_holds ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.routing_reconcile_snapshots ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Members can read own service memberships" ON public.service_memberships;
+CREATE POLICY "Members can read own service memberships"
+  ON public.service_memberships
+  FOR SELECT
+  TO authenticated
+  USING (user_id = (SELECT auth.uid()));
+
+DROP POLICY IF EXISTS "Public can read verified legacy markers" ON public.barangay_legacy_markers;
+CREATE POLICY "Public can read verified legacy markers"
+  ON public.barangay_legacy_markers
+  FOR SELECT
+  TO anon, authenticated
+  USING (verified);
+
+DROP POLICY IF EXISTS "Admins/Moderators can view all complaints" ON public.complaints;
+DROP POLICY IF EXISTS "Admins and moderators can view all complaints" ON public.complaints;
+DROP POLICY IF EXISTS "Admins/Moderators can update complaints" ON public.complaints;
+DROP POLICY IF EXISTS "Admins and moderators can update complaints" ON public.complaints;
+DROP POLICY IF EXISTS "Admins/Moderators can delete complaints" ON public.complaints;
+
+DROP POLICY IF EXISTS "Triage can view canonical complaints" ON public.complaints;
+CREATE POLICY "Triage can view canonical complaints"
+  ON public.complaints
+  FOR SELECT
+  TO authenticated
+  USING (
+    routing_status = 'canonical'
+    AND service_barangay_id IS NOT NULL
+    AND private.has_service('complaint_triage', service_barangay_id)
+  );
+
+DROP POLICY IF EXISTS "Venue review can view assigned disputes" ON public.complaints;
+CREATE POLICY "Venue review can view assigned disputes"
+  ON public.complaints
+  FOR SELECT
+  TO authenticated
+  USING (
+    routing_status = 'venue_review'
+    AND service_barangay_id IS NOT NULL
+    AND private.has_service('venue_review', service_barangay_id)
+  );
+
+DROP POLICY IF EXISTS "Triage can update canonical complaints" ON public.complaints;
+CREATE POLICY "Triage can update canonical complaints"
+  ON public.complaints
+  FOR UPDATE
+  TO authenticated
+  USING (
+    routing_status = 'canonical'
+    AND service_barangay_id IS NOT NULL
+    AND private.has_service('complaint_triage', service_barangay_id)
+  )
+  WITH CHECK (
+    routing_status = 'canonical'
+    AND service_barangay_id IS NOT NULL
+    AND private.has_service('complaint_triage', service_barangay_id)
+  );
+
+DROP POLICY IF EXISTS "Venue review can update assigned disputes" ON public.complaints;
+CREATE POLICY "Venue review can update assigned disputes"
+  ON public.complaints
+  FOR UPDATE
+  TO authenticated
+  USING (
+    routing_status = 'venue_review'
+    AND service_barangay_id IS NOT NULL
+    AND private.has_service('venue_review', service_barangay_id)
+  )
+  WITH CHECK (
+    routing_status = 'venue_review'
+    AND service_barangay_id IS NOT NULL
+    AND private.has_service('venue_review', service_barangay_id)
+  );
+
+DROP POLICY IF EXISTS "Triage can delete canonical complaints" ON public.complaints;
+CREATE POLICY "Triage can delete canonical complaints"
+  ON public.complaints
+  FOR DELETE
+  TO authenticated
+  USING (
+    routing_status = 'canonical'
+    AND service_barangay_id IS NOT NULL
+    AND private.has_service('complaint_triage', service_barangay_id)
+  );
+
+DROP POLICY IF EXISTS "Admins/Moderators can view all document requests" ON public.document_requests;
+DROP POLICY IF EXISTS "Admins/Moderators can update document requests" ON public.document_requests;
+DROP POLICY IF EXISTS "Public document verification and tracking" ON public.document_requests;
+
+DROP POLICY IF EXISTS "Secretary can view canonical clearances" ON public.document_requests;
+CREATE POLICY "Secretary can view canonical clearances"
+  ON public.document_requests
+  FOR SELECT
+  TO authenticated
+  USING (
+    routing_status = 'canonical'
+    AND residence_barangay_id IS NOT NULL
+    AND private.has_service('secretary', residence_barangay_id)
+  );
+
+DROP POLICY IF EXISTS "Secretary can update canonical clearances" ON public.document_requests;
+CREATE POLICY "Secretary can update canonical clearances"
+  ON public.document_requests
+  FOR UPDATE
+  TO authenticated
+  USING (
+    routing_status = 'canonical'
+    AND residence_barangay_id IS NOT NULL
+    AND private.has_service('secretary', residence_barangay_id)
+  )
+  WITH CHECK (
+    routing_status = 'canonical'
+    AND residence_barangay_id IS NOT NULL
+    AND private.has_service('secretary', residence_barangay_id)
+  );
+
+-- Complaint photos stay private. A name match ties the object to one complaint,
+-- so a role-wide admin read cannot cross barangays.
+UPDATE storage.buckets
+SET public = false
+WHERE id = 'complaint-photos';
+
+DROP POLICY IF EXISTS "Public read access for complaint photos" ON storage.objects;
+DROP POLICY IF EXISTS "Authenticated users can view complaint photos" ON storage.objects;
+DROP POLICY IF EXISTS "Users can view own complaint photos or admin" ON storage.objects;
+DROP POLICY IF EXISTS "Authenticated users can upload complaint photos" ON storage.objects;
+DROP POLICY IF EXISTS "Users can update own complaint photos or admin" ON storage.objects;
+DROP POLICY IF EXISTS "Users can delete own complaint photos or admin" ON storage.objects;
+DROP POLICY IF EXISTS "Complaint photo visible to owner or triage" ON storage.objects;
+DROP POLICY IF EXISTS "Complaint photo upload by owning complainant" ON storage.objects;
+DROP POLICY IF EXISTS "Complaint photo update by owner or triage" ON storage.objects;
+DROP POLICY IF EXISTS "Complaint photo delete by owner or triage" ON storage.objects;
+
+CREATE POLICY "Complaint photo visible to owner or triage"
+  ON storage.objects
+  FOR SELECT
+  TO authenticated
+  USING (
+    bucket_id = 'complaint-photos'
+    AND (
+      owner = (SELECT auth.uid())
+      OR EXISTS (
+        SELECT 1
+        FROM public.complaints c
+        WHERE c.routing_status = 'canonical'
+          AND c.service_barangay_id IS NOT NULL
+          AND private.has_service('complaint_triage', c.service_barangay_id)
+          AND storage.objects.name LIKE c.id::text || '-%'
+      )
+    )
+  );
+
+CREATE POLICY "Complaint photo upload by owning complainant"
+  ON storage.objects
+  FOR INSERT
+  TO authenticated
+  WITH CHECK (
+    bucket_id = 'complaint-photos'
+    AND EXISTS (
+      SELECT 1
+      FROM public.complaints c
+      WHERE c.complainant_id = (SELECT auth.uid())
+        AND storage.objects.name LIKE c.id::text || '-%'
+    )
+  );
+
+CREATE POLICY "Complaint photo update by owner or triage"
+  ON storage.objects
+  FOR UPDATE
+  TO authenticated
+  USING (
+    bucket_id = 'complaint-photos'
+    AND (
+      owner = (SELECT auth.uid())
+      OR EXISTS (
+        SELECT 1
+        FROM public.complaints c
+        WHERE c.routing_status = 'canonical'
+          AND c.service_barangay_id IS NOT NULL
+          AND private.has_service('complaint_triage', c.service_barangay_id)
+          AND storage.objects.name LIKE c.id::text || '-%'
+      )
+    )
+  )
+  WITH CHECK (bucket_id = 'complaint-photos');
+
+CREATE POLICY "Complaint photo delete by owner or triage"
+  ON storage.objects
+  FOR DELETE
+  TO authenticated
+  USING (
+    bucket_id = 'complaint-photos'
+    AND (
+      owner = (SELECT auth.uid())
+      OR EXISTS (
+        SELECT 1
+        FROM public.complaints c
+        WHERE c.routing_status = 'canonical'
+          AND c.service_barangay_id IS NOT NULL
+          AND private.has_service('complaint_triage', c.service_barangay_id)
+          AND storage.objects.name LIKE c.id::text || '-%'
+      )
+    )
+  );

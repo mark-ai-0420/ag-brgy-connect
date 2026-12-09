@@ -144,14 +144,14 @@ const getAdminComplaints = createServerFn({ method: 'GET' }).handler(async () =>
   const adminScope = assertAdminScope(admin_scope)
   const supabase = createSupabaseServerClient()
 
+  if (adminScope === 'both') {
+    return { complaints: [], adminScope }
+  }
+
   let query = supabase
     .from('complaints')
     .select('id, complainant_id, is_anonymous, title, category, description, location, incident_date, status, priority, photo_url, admin_notes, barangay, barangay_id, created_at, updated_at, profiles(full_name, phone, address, email)')
     .order('created_at', { ascending: false })
-
-  if (adminScope !== 'both') {
-    query = query.eq('barangay', adminScope)
-  }
 
   const { data, error } = await query
   if (error) {
@@ -159,7 +159,6 @@ const getAdminComplaints = createServerFn({ method: 'GET' }).handler(async () =>
       .from('complaints')
       .select('*')
       .order('created_at', { ascending: false })
-    if (adminScope !== 'both') fallbackQuery = fallbackQuery.eq('barangay', adminScope)
     const [{ data: cmps }, { data: profs }] = await Promise.all([
       fallbackQuery,
       supabase.from('profiles').select('id, full_name, phone, address, email'),
@@ -203,8 +202,8 @@ const updateComplaintStatus = createServerFn({ method: 'POST' })
       throw new Error('Complaint not found')
     }
 
-    if (adminScope !== 'both' && existing.barangay !== adminScope) {
-      throw new Error('Forbidden: Cannot modify complaint outside assigned jurisdiction')
+    if (adminScope === 'both') {
+      throw new Error('Forbidden: Municipal scope can read counts, not case rows')
     }
 
     const TERMINAL_STATUSES = ['resolved', 'cancelled', 'rejected', 'dismissed']
@@ -1187,7 +1186,7 @@ function AdminComplaintsRoute() {
           ) : (
             <Badge variant="secondary" className="text-xs px-3 py-1.5 gap-1.5">
               <Layers className="h-3.5 w-3.5 text-primary" />
-              Dual-Barangay Blotter Scope
+              Counts only. Case text stays in each barangay queue.
             </Badge>
           )}
 

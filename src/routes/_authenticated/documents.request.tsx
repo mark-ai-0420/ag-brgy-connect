@@ -2,7 +2,6 @@ import { createFileRoute, useNavigate, Link } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import { createSupabaseServerClient } from '#/lib/supabase.server'
 import { getAuthSession } from '#/server/auth'
-import { getTenantBarangay } from '#/server/tenant'
 import { useAuth } from '#/hooks/useAuth'
 import { useForm } from 'react-hook-form'
 import { z } from 'zod'
@@ -45,9 +44,9 @@ import { useState, useMemo } from 'react'
 import {
   fullNameSchema,
   optionalPhPhoneSchema,
-  barangayUnitSchema,
   formatPHPhone,
 } from '#/lib/validation'
+import { verifiedLegacyMarker } from '#/server/routing'
 
 const formSchema = z.object({
   document_type: z.enum([
@@ -63,7 +62,7 @@ const formSchema = z.object({
   phone: optionalPhPhoneSchema,
   address: z.string().optional(),
   purok: z.string().optional(),
-  barangay: barangayUnitSchema.default('daine_1'),
+  barangay: z.string().optional(),
 })
 
 type FormValues = z.infer<typeof formSchema>
@@ -86,7 +85,7 @@ const getRequestFormData = createServerFn({ method: 'GET' }).handler(async () =>
       phone: '',
       address: '',
       purok: '',
-      barangay: ((user.user_metadata as any)?.barangay as 'daine_1' | 'daine_2') || ('daine_1' as const),
+      barangay: null,
       email: user.email,
     },
   }
@@ -102,9 +101,8 @@ const submitDocumentRequest = createServerFn({ method: 'POST' })
       throw new Error('Not authenticated')
     }
 
-    const tenant = await getTenantBarangay({ data: data.barangay || 'daine-1' })
-
-    // Sync profile details if edited
+    // Residence on the profile decides the secretary queue. The form must not
+    // overwrite that residence from a selected or default unit.
     if (data.phone || data.address || data.purok || data.full_name) {
       await supabase
         .from('profiles')
@@ -113,7 +111,6 @@ const submitDocumentRequest = createServerFn({ method: 'POST' })
           ...(data.phone ? { phone: data.phone } : {}),
           ...(data.address ? { address: data.address } : {}),
           ...(data.purok ? { purok: data.purok } : {}),
-          ...(data.barangay ? { barangay: tenant.slug, barangay_id: tenant.id } : {}),
         })
         .eq('id', session.user.id)
     }
@@ -125,8 +122,8 @@ const submitDocumentRequest = createServerFn({ method: 'POST' })
         document_type: data.document_type,
         purpose: data.purpose,
         status: 'pending',
-        barangay: tenant.slug,
-        barangay_id: tenant.id,
+        barangay: null,
+        barangay_id: null,
       })
       .select('id')
       .single()
@@ -243,7 +240,7 @@ function DocumentRequestRoute() {
       phone: profile?.phone || '',
       address: profile?.address || '',
       purok: profile?.purok || '',
-      barangay: (profile?.barangay as 'daine_1' | 'daine_2') || 'daine_1',
+      barangay: verifiedLegacyMarker(profile?.barangay) ?? '',
     },
   })
 
@@ -622,35 +619,19 @@ function DocumentRequestRoute() {
                         )}
                       />
 
-                      {/* Barangay Jurisdiction */}
-                      <FormField
-                        control={form.control}
-                        name="barangay"
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel className="text-xs font-semibold flex items-center gap-1.5">
-                              <Building2 className="h-3.5 w-3.5 text-muted-foreground" />
-                              Barangay Jurisdiction <span className="text-destructive">*</span>
-                            </FormLabel>
-                            <Select onValueChange={field.onChange} value={field.value}>
-                              <FormControl>
-                                <SelectTrigger className="min-h-[44px] rounded-xl text-sm">
-                                  <SelectValue placeholder="Select Barangay" />
-                                </SelectTrigger>
-                              </FormControl>
-                              <SelectContent>
-                                <SelectItem value="daine_1" className="min-h-[44px]">
-                                  Barangay Daine 1
-                                </SelectItem>
-                                <SelectItem value="daine_2" className="min-h-[44px]">
-                                  Barangay Daine 2
-                                </SelectItem>
-                              </SelectContent>
-                            </Select>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
+                      <FormItem>
+                        <FormLabel className="text-xs font-semibold flex items-center gap-1.5">
+                          <Building2 className="h-3.5 w-3.5 text-muted-foreground" />
+                          Verified residence
+                        </FormLabel>
+                        <p className="min-h-[44px] rounded-xl border bg-muted/40 px-3 py-2.5 text-sm">
+                          {verifiedLegacyMarker(profile?.barangay) === 'daine_2'
+                            ? 'Barangay Daine 2'
+                            : verifiedLegacyMarker(profile?.barangay) === 'daine_1'
+                              ? 'Barangay Daine 1'
+                              : 'Residence is not verified. This request is held for review and is not sent to a barangay queue.'}
+                        </p>
+                      </FormItem>
 
                       {/* Purok / Sitio */}
                       <FormField

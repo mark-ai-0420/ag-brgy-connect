@@ -24,10 +24,6 @@ export const getAdminStats = createServerFn({ method: 'GET' }).handler(async () 
     pendingBusinessesQuery = pendingBusinessesQuery.eq('barangay', adminScope)
     announcementsQuery = announcementsQuery.in('scope', [adminScope, 'both'])
     eventsQuery = eventsQuery.in('scope', [adminScope, 'both'])
-    docRequestsQuery = docRequestsQuery.eq('barangay', adminScope)
-    pendingDocRequestsQuery = pendingDocRequestsQuery.eq('barangay', adminScope)
-    complaintsQuery = complaintsQuery.eq('barangay', adminScope)
-    pendingComplaintsQuery = pendingComplaintsQuery.eq('barangay', adminScope)
   }
   
   const [businesses, pendingBusinesses, announcements, events, docRequests, pendingDocRequests, complaints, pendingComplaints] = await Promise.all([
@@ -35,21 +31,39 @@ export const getAdminStats = createServerFn({ method: 'GET' }).handler(async () 
     pendingBusinessesQuery,
     announcementsQuery,
     eventsQuery,
-    docRequestsQuery,
-    pendingDocRequestsQuery,
-    complaintsQuery,
-    pendingComplaintsQuery,
+    adminScope === 'both' ? Promise.resolve({ count: 0 }) : docRequestsQuery,
+    adminScope === 'both' ? Promise.resolve({ count: 0 }) : pendingDocRequestsQuery,
+    adminScope === 'both' ? Promise.resolve({ count: 0 }) : complaintsQuery,
+    adminScope === 'both' ? Promise.resolve({ count: 0 }) : pendingComplaintsQuery,
   ])
+
+  let documentTotal = docRequests.count ?? 0
+  let documentPending = pendingDocRequests.count ?? 0
+  let complaintTotal = complaints.count ?? 0
+  let complaintPending = pendingComplaints.count ?? 0
+
+  if (adminScope === 'both') {
+    const { data } = await supabase.rpc('municipal_routing_counts')
+    const rows = Array.isArray(data) ? data : []
+    const sum = (kind: string, status?: string) =>
+      rows
+        .filter((row: { record_kind?: string; status?: string }) => row.record_kind === kind && (status == null || row.status === status))
+        .reduce((total: number, row: { row_count?: number }) => total + Number(row.row_count ?? 0), 0)
+    documentTotal = sum('clearance')
+    documentPending = sum('clearance', 'pending')
+    complaintTotal = sum('complaint')
+    complaintPending = sum('complaint', 'pending')
+  }
   
   return {
     totalBusinesses: businesses.count ?? 0,
     pendingBusinesses: pendingBusinesses.count ?? 0,
     totalAnnouncements: announcements.count ?? 0,
     totalEvents: events.count ?? 0,
-    totalDocRequests: docRequests.count ?? 0,
-    pendingDocRequests: pendingDocRequests.count ?? 0,
-    totalComplaints: complaints.count ?? 0,
-    pendingComplaints: pendingComplaints.count ?? 0,
+    totalDocRequests: documentTotal,
+    pendingDocRequests: documentPending,
+    totalComplaints: complaintTotal,
+    pendingComplaints: complaintPending,
     adminScope,
   }
 })
@@ -62,15 +76,25 @@ const getDocRequestsByStatus = createServerFn({ method: 'GET' }).handler(async (
 
   const supabase = createSupabaseServerClient()
   const statuses = ['pending', 'in_review', 'ready', 'completed', 'rejected']
+  if (adminScope === 'both') {
+    const { data, error } = await supabase.rpc('municipal_routing_counts')
+    if (error || !Array.isArray(data)) {
+      return statuses.map((status) => ({ status, count: 0 }))
+    }
+    return statuses.map((status) => ({
+      status,
+      count: data
+        .filter((row: { record_kind?: string; status?: string; row_count?: number }) => row.record_kind === 'clearance' && row.status === status)
+        .reduce((sum: number, row: { row_count?: number }) => sum + Number(row.row_count ?? 0), 0),
+    }))
+  }
+
   const results = await Promise.all(
     statuses.map(async (status) => {
-      let q = supabase
+      const q = supabase
         .from('document_requests')
         .select('*', { count: 'exact', head: true })
         .eq('status', status)
-      if (adminScope !== 'both') {
-        q = q.eq('barangay', adminScope)
-      }
       const { count } = await q
       return { status, count: count ?? 0 }
     })
@@ -85,15 +109,15 @@ const getRecentActivity = createServerFn({ method: 'GET' }).handler(async () => 
   const adminScope = assertAdminScope(admin_scope)
 
   const supabase = createSupabaseServerClient()
+  if (adminScope === 'both') {
+    return []
+  }
+
   let query = supabase
     .from('document_requests')
     .select('id, document_type, status, created_at, profiles(full_name)')
     .order('created_at', { ascending: false })
     .limit(10)
-
-  if (adminScope !== 'both') {
-    query = query.eq('barangay', adminScope)
-  }
     
   const { data, error } = await query
   if (error) throw error
