@@ -42,17 +42,23 @@ export const getAdminStats = createServerFn({ method: 'GET' }).handler(async () 
   let complaintTotal = complaints.count ?? 0
   let complaintPending = pendingComplaints.count ?? 0
 
+  let countsUnavailable = false
   if (adminScope === 'both') {
-    const { data } = await supabase.rpc('municipal_routing_counts')
-    const rows = Array.isArray(data) ? data : []
+    const { data, error } = await supabase.rpc('municipal_routing_counts')
+    if (error || !Array.isArray(data)) {
+      countsUnavailable = true
+    }
+    const rows = countsUnavailable ? [] : data
     const sum = (kind: string, status?: string) =>
       rows
         .filter((row: { record_kind?: string; status?: string }) => row.record_kind === kind && (status == null || row.status === status))
         .reduce((total: number, row: { row_count?: number }) => total + Number(row.row_count ?? 0), 0)
-    documentTotal = sum('clearance')
-    documentPending = sum('clearance', 'pending')
-    complaintTotal = sum('complaint')
-    complaintPending = sum('complaint', 'pending')
+    if (!countsUnavailable) {
+      documentTotal = sum('clearance')
+      documentPending = sum('clearance', 'pending')
+      complaintTotal = sum('complaint')
+      complaintPending = sum('complaint', 'pending')
+    }
   }
   
   return {
@@ -60,10 +66,11 @@ export const getAdminStats = createServerFn({ method: 'GET' }).handler(async () 
     pendingBusinesses: pendingBusinesses.count ?? 0,
     totalAnnouncements: announcements.count ?? 0,
     totalEvents: events.count ?? 0,
-    totalDocRequests: documentTotal,
-    pendingDocRequests: documentPending,
-    totalComplaints: complaintTotal,
-    pendingComplaints: complaintPending,
+    totalDocRequests: countsUnavailable ? null : documentTotal,
+    pendingDocRequests: countsUnavailable ? null : documentPending,
+    totalComplaints: countsUnavailable ? null : complaintTotal,
+    pendingComplaints: countsUnavailable ? null : complaintPending,
+    countsUnavailable,
     adminScope,
   }
 })
@@ -79,7 +86,7 @@ const getDocRequestsByStatus = createServerFn({ method: 'GET' }).handler(async (
   if (adminScope === 'both') {
     const { data, error } = await supabase.rpc('municipal_routing_counts')
     if (error || !Array.isArray(data)) {
-      return statuses.map((status) => ({ status, count: 0 }))
+      return statuses.map((status) => ({ status, count: null, unavailable: true }))
     }
     return statuses.map((status) => ({
       status,

@@ -798,7 +798,7 @@ function DocumentRequestRoute() {
                         <span>Estimated Turnaround: {selectedDocConfig.turnaround}</span>
                       </div>
                       <p className="text-xs text-blue-800 dark:text-blue-300 leading-relaxed">
-                        Pickup at {currentBarangay === 'daine_2' ? 'Barangay Daine 2 Hall' : 'Barangay Daine 1 Hall'} during official office hours (Mon-Fri, 8:00 AM – 5:00 PM).
+                        Pickup hall is the verified residence queue. An unverified residence stays held and is not sent to Daine I.
                       </p>
                     </div>
 

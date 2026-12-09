@@ -1,6 +1,7 @@
 import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
 import { createSupabaseServerClient } from '#/lib/supabase.server';
+import { historicIssuerLabel } from '#/server/routing';
 
 export interface TrackingStage {
   step: number;
@@ -17,13 +18,12 @@ export interface DocumentTrackingResult {
     control_number: string;
     document_type: string;
     document_title: string;
-    barangay: string;
-    barangay_id?: string;
+    barangay: string | null;
+    barangay_id: string | null;
     barangay_name: string;
+    issuer_label: string;
     status: 'pending' | 'in_review' | 'ready' | 'completed' | 'rejected';
     status_label: string;
-    purpose: string | null;
-    notes: string | null;
     created_at: string;
     updated_at: string;
     timeline: TrackingStage[];
@@ -74,8 +74,7 @@ export const trackDocumentRequest = createServerFn({ method: 'POST' })
       }
 
       const req = records[0];
-      const barangayUnit = req.barangay || '';
-      const barangayName = req.barangay_name || 'Issuer not verified';
+      const issuerLabel = historicIssuerLabel(req.barangay, req.issuer_verified ? req.barangay_name : null);
       const ctrlNo = req.control_number || req.id;
       const docTitle = DOCUMENT_TITLES[req.document_type] || req.document_type.replace(/_/g, ' ').toUpperCase();
 
@@ -154,13 +153,12 @@ export const trackDocumentRequest = createServerFn({ method: 'POST' })
           control_number: ctrlNo,
           document_type: req.document_type,
           document_title: docTitle,
-          barangay: barangayUnit,
-          barangay_id: req.barangay_id || tenant.id,
-          barangay_name: barangayName,
+          barangay: req.barangay ?? null,
+          barangay_id: req.barangay_id ?? null,
+          barangay_name: issuerLabel,
+          issuer_label: issuerLabel,
           status: req.status,
           status_label: statusLabel,
-          purpose: req.purpose,
-          notes: req.notes,
           created_at: req.created_at,
           updated_at: req.updated_at,
           timeline,

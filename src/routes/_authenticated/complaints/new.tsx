@@ -90,7 +90,8 @@ const formSchema = z.object({
   location: addressSchema.optional().or(z.literal('')),
   incident_date: incidentDateSchema,
   is_anonymous: z.boolean().default(false),
-  barangay: barangayUnitSchema,
+  barangay: z.enum(['daine_1', 'daine_2', 'unsure']),
+  incident_confirmed: z.boolean(),
 })
 
 type FormValues = z.infer<typeof formSchema>
@@ -117,7 +118,7 @@ const createComplaint = createServerFn({ method: 'POST' })
         location: data.location || null,
         incident_date: data.incident_date || null,
         is_anonymous: data.is_anonymous,
-        barangay: data.barangay,
+        barangay: data.incident_confirmed && data.barangay !== 'unsure' ? data.barangay : null,
         barangay_id: null,
         status: 'pending',
         priority: 'medium',
@@ -262,7 +263,8 @@ function NewComplaintRoute() {
       location: '',
       incident_date: '',
       is_anonymous: false,
-      barangay: defaultBarangay ?? '',
+      barangay: 'unsure',
+      incident_confirmed: false,
     },
   })
 
@@ -552,9 +554,21 @@ function NewComplaintRoute() {
                               <SelectItem value="daine_2" className="min-h-[44px]">
                                 Barangay Daine 2 (Indang)
                               </SelectItem>
+                              <SelectItem value="unsure" className="min-h-[44px]">
+                                I am not sure
+                              </SelectItem>
                             </SelectContent>
                           </Select>
                           <FormMessage />
+                          <label className="flex items-start gap-2 text-xs text-muted-foreground">
+                            <input
+                              type="checkbox"
+                              className="mt-0.5 h-4 w-4"
+                              checked={form.watch('incident_confirmed')}
+                              onChange={(event) => form.setValue('incident_confirmed', event.target.checked)}
+                            />
+                            <span>I confirm this is the incident location, not only my home barangay. An unconfirmed or uncertain location is held for review.</span>
+                          </label>
                         </FormItem>
                       )}
                     />

@@ -582,7 +582,9 @@ function TrackDocumentRoute() {
                         className={`text-xs font-extrabold px-3 py-1 ${
                           req.barangay === 'daine_2'
                             ? 'bg-[#CE1126] hover:bg-[#b00f20] text-white'
-                            : 'bg-[#0038A8] hover:bg-[#002d87] text-white'
+                            : req.barangay === 'daine_1'
+                              ? 'bg-[#0038A8] hover:bg-[#002d87] text-white'
+                              : 'bg-muted text-foreground'
                         }`}
                       >
                         <Building2 className="h-3.5 w-3.5 mr-1" />
@@ -899,16 +901,6 @@ function TrackDocumentRoute() {
                       </span>
                     </div>
 
-                    {req.notes && (
-                      <div className="col-span-full pt-2 border-t border-border/40">
-                        <span className="text-xs font-semibold text-muted-foreground block mb-1">
-                          Barangay Remarks / Official Notes
-                        </span>
-                        <p className="text-xs text-foreground bg-background p-3 rounded-lg border">
-                          {req.notes}
-                        </p>
-                      </div>
-                    )}
                   </div>
                 </div>
 

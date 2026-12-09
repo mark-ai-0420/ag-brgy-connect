@@ -2,6 +2,7 @@ import { createFileRoute, useRouter } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import { createSupabaseServerClient } from '#/lib/supabase.server'
 import { getAuthSession, assertAdminScope, assertAdmin } from '#/server/auth'
+import { DAINE_I, DAINE_II, queueLabel, TRANSFER_RULE } from '#/server/routing'
 import { useState, useMemo, useRef, type MouseEvent } from 'react'
 import { format } from 'date-fns'
 import { toast } from 'sonner'
@@ -150,7 +151,7 @@ const getAdminComplaints = createServerFn({ method: 'GET' }).handler(async () =>
 
   let query = supabase
     .from('complaints')
-    .select('id, complainant_id, is_anonymous, title, category, description, location, incident_date, status, priority, photo_url, admin_notes, barangay, barangay_id, created_at, updated_at, profiles(full_name, phone, address, email)')
+    .select('id, complainant_id, is_anonymous, title, category, description, location, incident_date, status, priority, photo_url, admin_notes, barangay, barangay_id, service_barangay_id, routing_status, created_at, updated_at, profiles(full_name, phone, address, email)')
     .order('created_at', { ascending: false })
 
   const { data, error } = await query
@@ -168,10 +169,37 @@ const getAdminComplaints = createServerFn({ method: 'GET' }).handler(async () =>
       ...c,
       profiles: profMap.get(c.complainant_id) ?? null,
     }))
-    return { complaints: mapped, adminScope }
+    const { data: holds } = await supabase.rpc('list_routing_holds')
+    return {
+      complaints: mapped,
+      adminScope,
+      holds: (holds ?? []).filter((row: { record_kind?: string }) => row.record_kind === 'complaint'),
+    }
   }
-  return { complaints: data, adminScope }
+  const { data: holds } = await supabase.rpc('list_routing_holds')
+  return {
+    complaints: data,
+    adminScope,
+    holds: (holds ?? []).filter((row: { record_kind?: string }) => row.record_kind === 'complaint'),
+  }
 })
+
+const transferHeldComplaint = createServerFn({ method: 'POST' })
+  .validator((data: unknown) => z.object({ id: z.string().uuid(), to: z.enum([DAINE_I, DAINE_II]) }).parse(data))
+  .handler(async ({ data }) => {
+    const { user, role } = await getAuthSession()
+    if (!user) throw new Error('Unauthorized')
+    assertAdmin(role)
+    const supabase = createSupabaseServerClient()
+    const { error } = await supabase.rpc('transfer_routed_record', {
+      p_kind: 'complaint',
+      p_id: data.id,
+      p_to: data.to,
+      p_rule: TRANSFER_RULE,
+    })
+    if (error) throw new Error(error.message)
+    return { success: true }
+  })
 
 const updateComplaintStatus = createServerFn({ method: 'POST' })
   .validator((data: unknown) =>
@@ -211,7 +239,7 @@ const updateComplaintStatus = createServerFn({ method: 'POST' })
       throw new Error(`Cannot modify complaint in terminal state: ${existing.status}`)
     }
 
-    const { error } = await supabase
+    const { data: changed, error } = await supabase
       .from('complaints')
       .update({
         status: data.status,
@@ -220,8 +248,12 @@ const updateComplaintStatus = createServerFn({ method: 'POST' })
         updated_at: new Date().toISOString(),
       })
       .eq('id', data.id)
+      .select('id')
 
     if (error) throw error
+    if (!changed || changed.length !== 1) {
+      throw new Error('Complaint status was not updated')
+    }
     return { success: true }
   })
 
@@ -1054,7 +1086,7 @@ function CaseNotesLoggerModal({
 // MAIN ADMIN COMPLAINTS ROUTE COMPONENT
 // -------------------------------------------------------------
 function AdminComplaintsRoute() {
-  const { complaints = [], adminScope = 'both' } = Route.useLoaderData() ?? {}
+  const { complaints = [], adminScope = 'both', holds = [] } = Route.useLoaderData() ?? {}
   const router = useRouter()
 
   // Filter state
@@ -1174,6 +1206,18 @@ function AdminComplaintsRoute() {
           <p className="text-muted-foreground text-sm">
             Katarungang Pambarangay dispute resolution docket, Summons (Patawag) notice generation, and Lupon hearing schedule management.
           </p>
+          {holds.length > 0 && (
+            <div className="mt-3 space-y-2">
+              {holds.map((hold: { record_id: string; reason: string }) => (
+                <div key={hold.record_id} className="flex flex-wrap items-center gap-2 text-xs">
+                  <span>Held {hold.record_id}</span>
+                  <span className="text-muted-foreground">{hold.reason}</span>
+                  <button type="button" className="min-h-[44px] px-3 rounded-md border" onClick={() => transferHeldComplaint({ data: { id: hold.record_id, to: DAINE_I } }).then(() => router.invalidate())}>Send to Daine I review</button>
+                  <button type="button" className="min-h-[44px] px-3 rounded-md border" onClick={() => transferHeldComplaint({ data: { id: hold.record_id, to: DAINE_II } }).then(() => router.invalidate())}>Send to Daine II review</button>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Scope & Refresh */}
@@ -1444,7 +1488,7 @@ function AdminComplaintsRoute() {
                         <TableCell className="align-top py-3.5">
                           <div className="space-y-1">
                             <CopyDocketCode code={docketNo} />
-                            <JurisdictionBadge barangay={complaint.barangay} />
+                            <span className="text-xs font-semibold">{queueLabel(complaint.routing_status, complaint.service_barangay_id)}</span>
                           </div>
                         </TableCell>
 

@@ -101,7 +101,19 @@ const getVerificationData = createServerFn({ method: 'GET' })
       })
 
       if (!rpcError && Array.isArray(rpcRows) && rpcRows.length > 0) {
-        return rpcRows[0] as VerifiedDocument
+        const row = rpcRows[0] as VerifiedDocument & { issuer_verified?: boolean }
+        return {
+          id: row.id,
+          control_number: row.control_number,
+          document_type: row.document_type,
+          status: row.status,
+          barangay: row.barangay,
+          barangay_id: row.barangay_id,
+          barangay_name: row.issuer_verified ? row.barangay_name : null,
+          created_at: row.created_at,
+          updated_at: row.updated_at,
+          issuer_verified: Boolean(row.issuer_verified),
+        } as VerifiedDocument
       }
 
       return null
@@ -346,8 +358,8 @@ function VerifyRoute() {
                     </span>
                     <p className="text-xs font-bold text-foreground">
                       {request.barangay_name
-                        || request.barangay
-                        || 'Issuer not verified'}
+                        ? `Historic issuer: ${request.barangay_name}`
+                        : 'Issuer not verified'}
                     </p>
                   </div>
 
@@ -362,17 +374,6 @@ function VerifyRoute() {
                   </div>
 
                   {/* Purpose */}
-                  {request.purpose && (
-                    <div className="sm:col-span-2 space-y-1 pt-1 border-t border-border/50">
-                      <span className="text-xs font-black uppercase tracking-wider text-muted-foreground">
-                        Declared Purpose
-                      </span>
-                      <p className="text-xs font-medium text-foreground/90 leading-relaxed font-mono">
-                        {request.purpose}
-                      </p>
-                    </div>
-                  )}
-
                   {/* Digital Signature Hash */}
                   <div className="sm:col-span-2 space-y-1 pt-1 border-t border-border/50">
                     <span className="text-xs font-black uppercase tracking-wider text-muted-foreground flex items-center gap-1">

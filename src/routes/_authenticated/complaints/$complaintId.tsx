@@ -1,6 +1,7 @@
 import { createFileRoute, Link, notFound } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import { getAuthSession } from '#/server/auth'
+import { complaintPhotoObjectName, queueLabel } from '#/server/routing'
 import { createSupabaseServerClient } from '#/lib/supabase.server'
 import { StatusBadge } from '#/components/common/StatusBadge'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '#/components/ui/card'
@@ -60,6 +61,14 @@ const getComplaintDetail = createServerFn({ method: 'GET' })
 
     if (error || !data) {
       return null
+    }
+
+    const objectName = complaintPhotoObjectName(data.photo_url)
+    if (objectName) {
+      const signed = await supabase.storage.from('complaint-photos').createSignedUrl(objectName, 60)
+      data.photo_url = signed.data?.signedUrl ?? null
+    } else if (data.photo_url) {
+      data.photo_url = null
     }
 
     return data
@@ -167,7 +176,7 @@ function ComplaintDetailPage() {
               {docketNumber}
             </span>
             <Badge variant="outline" className="text-xs uppercase font-semibold">
-              {complaint.barangay === 'daine_2' ? 'Barangay Daine 2' : 'Barangay Daine 1'}
+              {queueLabel(complaint.routing_status, complaint.service_barangay_id)}
             </Badge>
           </div>
 
@@ -498,10 +507,11 @@ function ComplaintDetailPage() {
                     <Building2 className="h-4 w-4" />
                   </div>
                   <div>
-                    <p className="text-xs text-muted-foreground">Jurisdiction</p>
+                    <p className="text-xs text-muted-foreground">Queue</p>
                     <p className="font-semibold text-foreground">
-                      {complaint.barangay === 'daine_2' ? 'Barangay Daine 2' : 'Barangay Daine 1'}
+                      {queueLabel(complaint.routing_status, complaint.service_barangay_id)}
                     </p>
+                    <p className="text-xs text-muted-foreground">Recorded marker: {complaint.barangay || 'none'}</p>
                   </div>
                 </div>
 

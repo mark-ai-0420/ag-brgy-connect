@@ -61,11 +61,7 @@ export async function uploadComplaintPhoto(file: File, complaintId: string): Pro
     return null
   }
   
-  const { data: { publicUrl } } = supabase.storage
-    .from('complaint-photos')
-    .getPublicUrl(fileName)
-  
-  return publicUrl
+  return fileName
 }
 
 export async function uploadOfficialPhoto(file: File, officialId?: string): Promise<string | null> {

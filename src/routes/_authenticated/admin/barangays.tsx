@@ -84,7 +84,7 @@ export const getAdminBarangays = createServerFn({ method: 'GET' }).handler(
       // Fetch aggregated counts per barangay_id
       const [profilesRes, docsRes, bizRes] = await Promise.all([
         supabase.from('profiles').select('barangay_id'),
-        supabase.from('document_requests').select('barangay_id'),
+        supabase.rpc('municipal_routing_counts'),
         supabase.from('businesses').select('barangay_id'),
       ])
 
@@ -95,12 +95,15 @@ export const getAdminBarangays = createServerFn({ method: 'GET' }).handler(
         }
       })
 
+      const countsUnavailable = Boolean(docsRes.error) || !Array.isArray(docsRes.data)
       const docMap: Record<string, number> = {}
-      docsRes.data?.forEach((d) => {
-        if (d.barangay_id) {
-          docMap[d.barangay_id] = (docMap[d.barangay_id] || 0) + 1
+      if (!countsUnavailable) {
+        for (const row of docsRes.data) {
+          if (row.record_kind === 'clearance' && row.barangay_id) {
+            docMap[row.barangay_id] = (docMap[row.barangay_id] || 0) + Number(row.row_count || 0)
+          }
         }
-      })
+      }
 
       const bizMap: Record<string, number> = {}
       bizRes.data?.forEach((b) => {
@@ -149,7 +152,7 @@ export const getAdminBarangays = createServerFn({ method: 'GET' }).handler(
           created_at: r.created_at,
           updated_at: r.updated_at,
           resident_count: residentMap[r.id] ?? 0,
-          document_count: docMap[r.id] ?? 0,
+          document_count: countsUnavailable ? undefined : (docMap[r.id] ?? 0),
           business_count: bizMap[r.id] ?? 0,
         }
       })
@@ -689,7 +692,7 @@ function AdminBarangaysRoute() {
                       {b.resident_count ?? 0}
                     </TableCell>
                     <TableCell className="text-center font-medium text-xs">
-                      {b.document_count ?? 0}
+                      {b.document_count == null ? 'Unavailable' : b.document_count}
                     </TableCell>
                     <TableCell className="text-center">
                       {b.is_active ? (

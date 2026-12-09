@@ -1,6 +1,6 @@
 // Labels only. The database marker table is the authority for assignment.
-const DAINE_I = '11111111-1111-1111-1111-111111111111'
-const DAINE_II = '22222222-2222-2222-2222-222222222222'
+export const DAINE_I = '11111111-1111-1111-1111-111111111111'
+export const DAINE_II = '22222222-2222-2222-2222-222222222222'
 
 const VERIFIED_MARKERS: Record<string, string> = {
   daine_1: DAINE_I,
@@ -26,4 +26,32 @@ export function verifiedLegacyMarker(marker: string | null | undefined): string 
   const id = verifiedBarangayId(marker)
   if (!id) return null
   return id === DAINE_II ? 'daine_2' : 'daine_1'
+}
+
+export const TRANSFER_RULE = 'venue-review-transfer-v1'
+
+export function queueLabel(status: string | null | undefined, barangayId: string | null | undefined): string {
+  if (status === 'held' || !barangayId) return 'Held for review'
+  if (status === 'venue_review' && barangayId === DAINE_I) return 'Daine I venue review'
+  if (status === 'venue_review' && barangayId === DAINE_II) return 'Daine II venue review'
+  if (barangayId === DAINE_I) return 'Daine I queue'
+  if (barangayId === DAINE_II) return 'Daine II queue'
+  return 'Assigned queue'
+}
+
+export function historicIssuerLabel(marker: string | null | undefined, verifiedName: string | null | undefined): string {
+  if (verifiedName) return `Historic issuer: ${verifiedName}`
+  if (marker) return 'Historic marker not verified'
+  return 'Issuer not verified'
+}
+
+export function complaintPhotoObjectName(stored: string | null | undefined): string | null {
+  if (!stored) return null
+  const marker = 'complaint-photos/'
+  const index = stored.indexOf(marker)
+  if (index >= 0) {
+    return decodeURIComponent(stored.slice(index + marker.length).split('?')[0])
+  }
+  if (!stored.includes('://')) return stored
+  return null
 }
