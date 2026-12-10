@@ -134,15 +134,15 @@ const MSME_GROWTH_DATA = [
 ]
 
 function AdminDashboardRoute() {
-  const { stats = {} as any, docRequestsByStatus = [], recentActivity = [] } = AdminRoute.useLoaderData() ?? {}
+  const { stats = {} as any, recentActivity = [] } = AdminRoute.useLoaderData() ?? {}
   const [activeActivityTab, setActiveActivityTab] = useState<string>('all')
   const [searchQuery, setSearchQuery] = useState('')
 
-  // Total pending triage count
-  const totalPendingActionItems =
-    (stats.pendingDocRequests || 0) +
-    (stats.pendingComplaints || 0) +
-    (stats.pendingBusinesses || 0)
+  const countText = (value: number | null | undefined) => (value == null ? 'Unavailable' : value)
+  const routingCountsUnavailable = stats.countsUnavailable || stats.pendingDocRequests == null || stats.pendingComplaints == null
+  const totalPendingActionItems = routingCountsUnavailable
+    ? null
+    : (stats.pendingDocRequests ?? 0) + (stats.pendingComplaints ?? 0) + (stats.pendingBusinesses || 0)
 
   // Filtered recent activity
   const filteredActivity = useMemo(() => {
@@ -190,7 +190,7 @@ function AdminDashboardRoute() {
             >
               <Link to="/admin/complaints">
                 <ShieldAlert className="mr-2 h-4 w-4 text-red-600" />
-                Blotter Queue ({stats.pendingComplaints})
+                Blotter Queue ({countText(stats.pendingComplaints)})
               </Link>
             </Button>
             <Button
@@ -199,7 +199,7 @@ function AdminDashboardRoute() {
             >
               <Link to="/admin/documents">
                 <FileText className="mr-2 h-4 w-4" />
-                Process Documents ({stats.pendingDocRequests})
+                Process Documents ({countText(stats.pendingDocRequests)})
               </Link>
             </Button>
           </div>
@@ -207,7 +207,7 @@ function AdminDashboardRoute() {
       </div>
 
       {/* ── 2. Urgent Attention Alert Box (if backlog exists) ────────────────── */}
-      {totalPendingActionItems > 0 && (
+      {totalPendingActionItems != null && totalPendingActionItems > 0 && (
         <div className="relative overflow-hidden rounded-2xl border border-amber-500/40 bg-amber-500/10 dark:bg-amber-950/25 p-4 sm:p-5 shadow-xs">
           <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
             <div className="flex items-start sm:items-center gap-3.5">
@@ -315,7 +315,7 @@ function AdminDashboardRoute() {
           <CardContent className="space-y-2">
             <div className="flex items-baseline justify-between">
               <div className="text-3xl font-extrabold tracking-tight text-foreground">
-                {stats.totalDocRequests}
+                {countText(stats.totalDocRequests)}
               </div>
               <Badge variant="outline" className="bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/25 text-xs font-semibold gap-1">
                 <TrendingUp className="h-3 w-3" />
@@ -325,7 +325,7 @@ function AdminDashboardRoute() {
             <div className="flex items-center justify-between text-xs pt-1 border-t border-border/60">
               <span className="text-muted-foreground font-medium">Triage Queue:</span>
               <span className="font-bold text-amber-600 dark:text-amber-400">
-                {stats.pendingDocRequests} pending
+                {countText(stats.pendingDocRequests)} pending
               </span>
             </div>
           </CardContent>
@@ -344,7 +344,7 @@ function AdminDashboardRoute() {
           <CardContent className="space-y-2">
             <div className="flex items-baseline justify-between">
               <div className="text-3xl font-extrabold tracking-tight text-foreground">
-                {stats.totalComplaints}
+                {countText(stats.totalComplaints)}
               </div>
               <Badge variant="outline" className="bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/25 text-xs font-semibold gap-1">
                 <TrendingDown className="h-3 w-3" />
@@ -354,7 +354,7 @@ function AdminDashboardRoute() {
             <div className="flex items-center justify-between text-xs pt-1 border-t border-border/60">
               <span className="text-muted-foreground font-medium">In Mediation:</span>
               <span className="font-bold text-amber-600 dark:text-amber-400">
-                {stats.pendingComplaints} unreviewed
+                {countText(stats.pendingComplaints)} unreviewed
               </span>
             </div>
           </CardContent>
@@ -709,7 +709,7 @@ function AdminDashboardRoute() {
                     Document Triage Queue
                   </div>
                   <div className="text-[11px] text-muted-foreground truncate">
-                    {stats.pendingDocRequests} pending resident requests
+                    {countText(stats.pendingDocRequests)} pending resident requests
                   </div>
                 </div>
                 <ChevronRight className="h-4 w-4 text-muted-foreground ml-2 shrink-0 group-hover:translate-x-0.5 transition-transform" />
@@ -731,7 +731,7 @@ function AdminDashboardRoute() {
                     Blotter Incident Desk
                   </div>
                   <div className="text-[11px] text-muted-foreground truncate">
-                    {stats.pendingComplaints} unreviewed peace reports
+                    {countText(stats.pendingComplaints)} unreviewed peace reports
                   </div>
                 </div>
                 <ChevronRight className="h-4 w-4 text-muted-foreground ml-2 shrink-0 group-hover:translate-x-0.5 transition-transform" />

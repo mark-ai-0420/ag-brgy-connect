@@ -2,6 +2,7 @@ import { createFileRoute, useRouter } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import { createSupabaseServerClient } from '#/lib/supabase.server'
 import { getAuthSession, assertAdminScope, assertAdmin } from '#/server/auth'
+import { queueLabel } from '#/server/routing'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '#/components/ui/table'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '#/components/ui/card'
 import { Button } from '#/components/ui/button'
@@ -146,17 +147,17 @@ const getDocumentRequests = createServerFn({ method: 'GET' }).handler(async () =
   const adminScope = assertAdminScope(admin_scope)
   const supabase = createSupabaseServerClient()
 
-  // Query document requests
+  if (adminScope === 'both') {
+    return { requests: [], adminScope }
+  }
+
+  // Membership policies already limit rows to the secretary queue.
   let query = supabase
     .from('document_requests')
     .select(
-      'id, requester_id, document_type, purpose, status, notes, created_at, updated_at, barangay, barangay_id, control_number, profiles(full_name, phone, address)'
+      'id, requester_id, document_type, purpose, status, notes, created_at, updated_at, barangay, barangay_id, queue_barangay_id, routing_status, control_number, profiles(full_name, phone, address)'
     )
     .order('created_at', { ascending: false })
-
-  if (adminScope !== 'both') {
-    query = query.eq('barangay', adminScope)
-  }
 
   const { data: requests, error } = await query
 
@@ -164,9 +165,7 @@ const getDocumentRequests = createServerFn({ method: 'GET' }).handler(async () =
   if (!error && requests) {
     mappedRequests = requests.map((req) => {
       const prof = Array.isArray(req.profiles) ? req.profiles[0] : req.profiles
-      const ctrl =
-        req.control_number ||
-        `${req.barangay === 'daine_2' ? 'BD2-' : 'BD1-'}${req.id.slice(0, 8).toUpperCase()}`
+      const ctrl = req.control_number || req.id
       return {
         ...req,
         control_number: ctrl,
@@ -176,11 +175,10 @@ const getDocumentRequests = createServerFn({ method: 'GET' }).handler(async () =
       }
     })
   } else {
-    let fallbackQuery = supabase
+    const fallbackQuery = supabase
       .from('document_requests')
-      .select('id, requester_id, document_type, purpose, status, notes, created_at, updated_at, barangay, control_number')
+      .select('id, requester_id, document_type, purpose, status, notes, created_at, updated_at, barangay, barangay_id, queue_barangay_id, routing_status, control_number')
       .order('created_at', { ascending: false })
-    if (adminScope !== 'both') fallbackQuery = fallbackQuery.eq('barangay', adminScope)
     const [{ data: reqs }, { data: profs }] = await Promise.all([
       fallbackQuery,
       supabase.from('profiles').select('id, full_name, phone, address'),
@@ -188,9 +186,7 @@ const getDocumentRequests = createServerFn({ method: 'GET' }).handler(async () =
     const profMap = new Map((profs ?? []).map((p) => [p.id, p]))
     mappedRequests = (reqs ?? []).map((req) => {
       const prof = profMap.get(req.requester_id)
-      const ctrl =
-        req.control_number ||
-        `${req.barangay === 'daine_2' ? 'BD2-' : 'BD1-'}${req.id.slice(0, 8).toUpperCase()}`
+      const ctrl = req.control_number || req.id
       return {
         ...req,
         control_number: ctrl,
@@ -201,8 +197,25 @@ const getDocumentRequests = createServerFn({ method: 'GET' }).handler(async () =
     })
   }
 
-  return { requests: mappedRequests, adminScope }
+  const { data: holds } = await supabase.rpc('list_routing_holds')
+  return {
+    requests: mappedRequests,
+    adminScope,
+    holds: (holds ?? []).filter((row: { record_kind?: string }) => row.record_kind === 'clearance'),
+  }
 })
+
+const releaseHeldClearance = createServerFn({ method: 'POST' })
+  .validator((data: unknown) => z.object({ id: z.string().uuid() }).parse(data))
+  .handler(async ({ data }) => {
+    const { user, role } = await getAuthSession()
+    if (!user) throw new Error('Unauthorized')
+    assertAdmin(role)
+    const supabase = createSupabaseServerClient()
+    const { error } = await supabase.rpc('refresh_clearance_routing', { p_id: data.id })
+    if (error) throw new Error(error.message)
+    return { success: true }
+  })
 
 const updateRequestStatus = createServerFn({ method: 'POST' })
   .validator((data: unknown) =>
@@ -232,8 +245,8 @@ const updateRequestStatus = createServerFn({ method: 'POST' })
       throw new Error('Document request not found')
     }
 
-    if (adminScope !== 'both' && existing.barangay !== adminScope) {
-      throw new Error('Forbidden: Cannot modify document outside assigned jurisdiction')
+    if (adminScope === 'both') {
+      throw new Error('Forbidden: Municipal scope can read counts, not clearance rows')
     }
 
     const TERMINAL_STATUSES = ['resolved', 'cancelled', 'rejected', 'dismissed', 'completed']
@@ -241,7 +254,7 @@ const updateRequestStatus = createServerFn({ method: 'POST' })
       throw new Error(`Cannot modify document request in terminal state: ${existing.status}`)
     }
 
-    const { error } = await supabase
+    const { data: changed, error } = await supabase
       .from('document_requests')
       .update({
         status: data.status,
@@ -249,7 +262,11 @@ const updateRequestStatus = createServerFn({ method: 'POST' })
         updated_at: new Date().toISOString(),
       })
       .eq('id', data.id)
+      .select('id')
     if (error) throw new Error(error.message)
+    if (!changed || changed.length !== 1) {
+      throw new Error('Clearance status was not updated')
+    }
     return { success: true }
   })
 
@@ -419,7 +436,7 @@ function DetailedUpdateModal({ request, open, onOpenChange, onSuccess }: Detaile
                 {docMeta.label}
               </span>
               <span className="text-muted-foreground block mt-0.5">
-                Jurisdiction: {request.barangay === 'daine_2' ? 'Barangay Daine 2' : 'Barangay Daine 1'}
+                Queue: {queueLabel(request.routing_status, request.queue_barangay_id)}. Historic marker: {request.barangay || 'none'}
               </span>
             </div>
             {request.purpose && (
@@ -526,7 +543,7 @@ function DetailedUpdateModal({ request, open, onOpenChange, onSuccess }: Detaile
 }
 
 function AdminDocumentsRoute() {
-  const { requests = [], adminScope = 'both' } = Route.useLoaderData() ?? {}
+  const { requests = [], adminScope = 'both', holds = [] } = Route.useLoaderData() ?? {}
   const router = useRouter()
 
   // State
@@ -646,6 +663,25 @@ function AdminDocumentsRoute() {
           <p className="text-muted-foreground text-sm">
             High-density clearance processing, 1-click status validation, and digital certificate stamping.
           </p>
+          {holds.length > 0 && (
+            <div className="mt-3 space-y-2">
+              {holds.map((hold: { record_id: string; reason: string; authority_barangay_id?: string | null; resident_name?: string | null; residence_marker?: string | null }) => (
+                <div key={hold.record_id} className="flex flex-wrap items-center gap-2 text-xs">
+                  <span>Held {hold.resident_name || 'Resident'} · {hold.residence_marker || 'marker not verified'}</span>
+                  <span className="text-muted-foreground">{hold.reason}</span>
+                  {hold.authority_barangay_id ? (
+                    <button type="button" className="min-h-[44px] px-3 rounded-md border" onClick={() => {
+                      releaseHeldClearance({ data: { id: hold.record_id } })
+                        .then(() => router.invalidate())
+                        .catch((error: { message?: string }) => toast.error(error?.message || 'Release failed'))
+                    }}>Verify residence and release</button>
+                  ) : (
+                    <span>Residence is not a verified marker. This request stays held.</span>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Header Right Badges / Actions */}
@@ -658,7 +694,7 @@ function AdminDocumentsRoute() {
           ) : (
             <Badge variant="secondary" className="text-xs px-3 py-1.5 gap-1.5">
               <Layers className="h-3.5 w-3.5 text-primary" />
-              Dual-Barangay Master Scope
+              Counts only. Clearance text stays in each secretary queue.
             </Badge>
           )}
 
@@ -966,7 +1002,7 @@ function AdminDocumentsRoute() {
 
                         {/* Jurisdiction */}
                         <TableCell className="align-middle">
-                          <JurisdictionBadge barangay={req.barangay} />
+                          <span className="text-xs font-semibold">{queueLabel(req.routing_status, req.queue_barangay_id)}</span>
                         </TableCell>
 
                         {/* Submitted Date */}

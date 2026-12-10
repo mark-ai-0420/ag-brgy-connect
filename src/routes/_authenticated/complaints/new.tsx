@@ -2,7 +2,6 @@ import { createFileRoute, useNavigate, Link } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import { createSupabaseServerClient } from '#/lib/supabase.server'
 import { getAuthSession } from '#/server/auth'
-import { getTenantBarangay } from '#/server/tenant'
 import { useAuth } from '#/hooks/useAuth'
 import { z } from 'zod'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -91,7 +90,8 @@ const formSchema = z.object({
   location: addressSchema.optional().or(z.literal('')),
   incident_date: incidentDateSchema,
   is_anonymous: z.boolean().default(false),
-  barangay: barangayUnitSchema,
+  barangay: z.enum(['daine_1', 'daine_2', 'unsure']),
+  incident_confirmed: z.boolean(),
 })
 
 type FormValues = z.infer<typeof formSchema>
@@ -106,8 +106,8 @@ const createComplaint = createServerFn({ method: 'POST' })
       throw new Error('Unauthorized')
     }
 
-    const tenant = await getTenantBarangay({ data: data.barangay })
-
+    // The database resolves a verified marker. An unknown marker is held
+    // rather than sent to a default barangay.
     const { data: inserted, error } = await supabase
       .from('complaints')
       .insert({
@@ -118,8 +118,8 @@ const createComplaint = createServerFn({ method: 'POST' })
         location: data.location || null,
         incident_date: data.incident_date || null,
         is_anonymous: data.is_anonymous,
-        barangay: tenant.slug,
-        barangay_id: tenant.id,
+        barangay: data.incident_confirmed && data.barangay !== 'unsure' ? data.barangay : null,
+        barangay_id: null,
         status: 'pending',
         priority: 'medium',
       })
@@ -174,17 +174,8 @@ const updateComplaintPhoto = createServerFn({ method: 'POST' })
     }
   })
 
-const getResidentBarangay = createServerFn({ method: 'GET' }).handler(async () => {
-  const supabase = createSupabaseServerClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) return 'daine_1'
-  const { data: profile } = await supabase.from('profiles').select('barangay').eq('id', user.id).single()
-  return (profile?.barangay as 'daine_1' | 'daine_2') || 'daine_1'
-})
-
 export const Route = createFileRoute('/_authenticated/complaints/new')({
   component: NewComplaintRoute,
-  loader: () => getResidentBarangay(),
 })
 
 const CATEGORY_OPTIONS: Array<{
@@ -244,7 +235,6 @@ const CATEGORY_OPTIONS: Array<{
 ]
 
 function NewComplaintRoute() {
-  const defaultBarangay = Route.useLoaderData()
   const navigate = useNavigate()
   const { role } = useAuth()
 
@@ -261,7 +251,8 @@ function NewComplaintRoute() {
       location: '',
       incident_date: '',
       is_anonymous: false,
-      barangay: defaultBarangay,
+      barangay: 'unsure',
+      incident_confirmed: false,
     },
   })
 
@@ -551,9 +542,21 @@ function NewComplaintRoute() {
                               <SelectItem value="daine_2" className="min-h-[44px]">
                                 Barangay Daine 2 (Indang)
                               </SelectItem>
+                              <SelectItem value="unsure" className="min-h-[44px]">
+                                I am not sure
+                              </SelectItem>
                             </SelectContent>
                           </Select>
                           <FormMessage />
+                          <label className="flex items-start gap-2 text-xs text-muted-foreground">
+                            <input
+                              type="checkbox"
+                              className="mt-0.5 h-4 w-4"
+                              checked={form.watch('incident_confirmed')}
+                              onChange={(event) => form.setValue('incident_confirmed', event.target.checked)}
+                            />
+                            <span>I confirm this is the incident location, not only my home barangay. An unconfirmed or uncertain location is held for review.</span>
+                          </label>
                         </FormItem>
                       )}
                     />

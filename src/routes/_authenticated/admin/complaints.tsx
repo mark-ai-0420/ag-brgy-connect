@@ -2,6 +2,7 @@ import { createFileRoute, useRouter } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import { createSupabaseServerClient } from '#/lib/supabase.server'
 import { getAuthSession, assertAdminScope, assertAdmin } from '#/server/auth'
+import { DAINE_I, DAINE_II, blotterDocket, queueLabel, summonsLetterhead, TRANSFER_RULE } from '#/server/routing'
 import { useState, useMemo, useRef, type MouseEvent } from 'react'
 import { format } from 'date-fns'
 import { toast } from 'sonner'
@@ -144,14 +145,19 @@ const getAdminComplaints = createServerFn({ method: 'GET' }).handler(async () =>
   const adminScope = assertAdminScope(admin_scope)
   const supabase = createSupabaseServerClient()
 
+  if (adminScope === 'both') {
+    const { data: holds } = await supabase.rpc('list_routing_holds')
+    return {
+      complaints: [],
+      adminScope,
+      holds: (holds ?? []).filter((row: { record_kind?: string }) => row.record_kind === 'complaint'),
+    }
+  }
+
   let query = supabase
     .from('complaints')
-    .select('id, complainant_id, is_anonymous, title, category, description, location, incident_date, status, priority, photo_url, admin_notes, barangay, barangay_id, created_at, updated_at, profiles(full_name, phone, address, email)')
+    .select('id, complainant_id, is_anonymous, title, category, description, location, incident_date, status, priority, photo_url, admin_notes, barangay, barangay_id, service_barangay_id, routing_status, created_at, updated_at, profiles(full_name, phone, address, email)')
     .order('created_at', { ascending: false })
-
-  if (adminScope !== 'both') {
-    query = query.eq('barangay', adminScope)
-  }
 
   const { data, error } = await query
   if (error) {
@@ -159,7 +165,6 @@ const getAdminComplaints = createServerFn({ method: 'GET' }).handler(async () =>
       .from('complaints')
       .select('*')
       .order('created_at', { ascending: false })
-    if (adminScope !== 'both') fallbackQuery = fallbackQuery.eq('barangay', adminScope)
     const [{ data: cmps }, { data: profs }] = await Promise.all([
       fallbackQuery,
       supabase.from('profiles').select('id, full_name, phone, address, email'),
@@ -169,10 +174,37 @@ const getAdminComplaints = createServerFn({ method: 'GET' }).handler(async () =>
       ...c,
       profiles: profMap.get(c.complainant_id) ?? null,
     }))
-    return { complaints: mapped, adminScope }
+    const { data: holds } = await supabase.rpc('list_routing_holds')
+    return {
+      complaints: mapped,
+      adminScope,
+      holds: (holds ?? []).filter((row: { record_kind?: string }) => row.record_kind === 'complaint'),
+    }
   }
-  return { complaints: data, adminScope }
+  const { data: holds } = await supabase.rpc('list_routing_holds')
+  return {
+    complaints: data,
+    adminScope,
+    holds: (holds ?? []).filter((row: { record_kind?: string }) => row.record_kind === 'complaint'),
+  }
 })
+
+const transferHeldComplaint = createServerFn({ method: 'POST' })
+  .validator((data: unknown) => z.object({ id: z.string().uuid(), to: z.enum([DAINE_I, DAINE_II]) }).parse(data))
+  .handler(async ({ data }) => {
+    const { user, role } = await getAuthSession()
+    if (!user) throw new Error('Unauthorized')
+    assertAdmin(role)
+    const supabase = createSupabaseServerClient()
+    const { error } = await supabase.rpc('transfer_routed_record', {
+      p_kind: 'complaint',
+      p_id: data.id,
+      p_to: data.to,
+      p_rule: TRANSFER_RULE,
+    })
+    if (error) throw new Error(error.message)
+    return { success: true }
+  })
 
 const updateComplaintStatus = createServerFn({ method: 'POST' })
   .validator((data: unknown) =>
@@ -203,8 +235,8 @@ const updateComplaintStatus = createServerFn({ method: 'POST' })
       throw new Error('Complaint not found')
     }
 
-    if (adminScope !== 'both' && existing.barangay !== adminScope) {
-      throw new Error('Forbidden: Cannot modify complaint outside assigned jurisdiction')
+    if (adminScope === 'both') {
+      throw new Error('Forbidden: Municipal scope can read counts, not case rows')
     }
 
     const TERMINAL_STATUSES = ['resolved', 'cancelled', 'rejected', 'dismissed']
@@ -212,7 +244,7 @@ const updateComplaintStatus = createServerFn({ method: 'POST' })
       throw new Error(`Cannot modify complaint in terminal state: ${existing.status}`)
     }
 
-    const { error } = await supabase
+    const { data: changed, error } = await supabase
       .from('complaints')
       .update({
         status: data.status,
@@ -221,8 +253,12 @@ const updateComplaintStatus = createServerFn({ method: 'POST' })
         updated_at: new Date().toISOString(),
       })
       .eq('id', data.id)
+      .select('id')
 
     if (error) throw error
+    if (!changed || changed.length !== 1) {
+      throw new Error('Complaint status was not updated')
+    }
     return { success: true }
   })
 
@@ -336,13 +372,12 @@ function SummonsModal({ complaint, open, onOpenChange }: SummonsModalProps) {
 
   if (!complaint) return null
 
-  const docketNumber = `BLOTTER-${complaint.barangay === 'daine_2' ? 'D2' : 'D1'}-${complaint.id.slice(0, 8).toUpperCase()}`
+  const docketNumber = blotterDocket(complaint.service_barangay_id, complaint.id)
   const complainantName = complaint.is_anonymous
     ? 'Verified Citizen (Anonymous / Confidential Record)'
     : complaint.profiles?.full_name || 'Complainant'
 
-  const barangayTitle =
-    complaint.barangay === 'daine_2' ? 'BARANGAY DAINE 2' : 'BARANGAY DAINE 1'
+  const barangayTitle = summonsLetterhead(complaint.service_barangay_id)
 
   const formattedHearingDate = hearingDate
     ? format(new Date(hearingDate), 'EEEE, MMMM d, yyyy')
@@ -699,7 +734,7 @@ function HearingSchedulerModal({
             <div>
               <DialogTitle className="text-lg font-bold">Schedule Mediation Hearing</DialogTitle>
               <DialogDescription className="font-mono text-xs">
-                BLOTTER-{complaint.barangay === 'daine_2' ? 'D2' : 'D1'}-{complaint.id.slice(0, 8).toUpperCase()} • {complaint.title}
+                {blotterDocket(complaint.service_barangay_id, complaint.id)} • {complaint.title}
               </DialogDescription>
             </div>
           </div>
@@ -905,7 +940,7 @@ function CaseNotesLoggerModal({
                 Lupon Tagapamayapa Case Notes & Minutes Logger
               </DialogTitle>
               <DialogDescription className="font-mono text-xs">
-                BLOTTER-{complaint.barangay === 'daine_2' ? 'D2' : 'D1'}-{complaint.id.slice(0, 8).toUpperCase()} • {complaint.title}
+                {blotterDocket(complaint.service_barangay_id, complaint.id)} • {complaint.title}
               </DialogDescription>
             </div>
           </div>
@@ -1055,7 +1090,7 @@ function CaseNotesLoggerModal({
 // MAIN ADMIN COMPLAINTS ROUTE COMPONENT
 // -------------------------------------------------------------
 function AdminComplaintsRoute() {
-  const { complaints = [], adminScope = 'both' } = Route.useLoaderData() ?? {}
+  const { complaints = [], adminScope = 'both', holds = [] } = Route.useLoaderData() ?? {}
   const router = useRouter()
 
   // Filter state
@@ -1093,7 +1128,7 @@ function AdminComplaintsRoute() {
       })
 
       toast.success(
-        `Case BLOTTER-${complaint.barangay === 'daine_2' ? 'D2' : 'D1'}-${complaint.id.slice(0, 8).toUpperCase()} updated to "${STATUS_CONFIG[newStatus].label}"`
+        `Case ${blotterDocket(complaint.service_barangay_id, complaint.id)} updated to "${STATUS_CONFIG[newStatus].label}"`
       )
       router.invalidate()
     } catch (err: any) {
@@ -1118,7 +1153,7 @@ function AdminComplaintsRoute() {
 
       // Search query (docket, title, complainant, category, location, description)
       if (q) {
-        const docketNo = `blotter-${c.barangay === 'daine_2' ? 'd2' : 'd1'}-${c.id.slice(0, 8)}`.toLowerCase()
+        const docketNo = blotterDocket(c.service_barangay_id, c.id).toLowerCase()
         const matchesDocket = docketNo.includes(q)
         const matchesTitle = c.title?.toLowerCase().includes(q)
         const matchesComplainant = c.profiles?.full_name?.toLowerCase().includes(q)
@@ -1175,6 +1210,30 @@ function AdminComplaintsRoute() {
           <p className="text-muted-foreground text-sm">
             Katarungang Pambarangay dispute resolution docket, Summons (Patawag) notice generation, and Lupon hearing schedule management.
           </p>
+          {holds.length > 0 && (
+            <div className="mt-3 space-y-2">
+              {holds.map((hold: { record_id: string; reason: string; authority_barangay_id?: string | null }) => {
+                const destinations = hold.authority_barangay_id
+                  ? [hold.authority_barangay_id === DAINE_I ? DAINE_II : DAINE_I]
+                  : [DAINE_I, DAINE_II]
+                return (
+                  <div key={hold.record_id} className="flex flex-wrap items-center gap-2 text-xs">
+                    <span>Held {hold.record_id}</span>
+                    <span className="text-muted-foreground">{hold.reason}</span>
+                    {destinations.map((to) => (
+                      <button key={to} type="button" className="min-h-[44px] px-3 rounded-md border" onClick={() => {
+                        transferHeldComplaint({ data: { id: hold.record_id, to } })
+                          .then(() => router.invalidate())
+                          .catch((error: { message?: string }) => toast.error(error?.message || 'Handoff failed'))
+                      }}>
+                        {hold.authority_barangay_id ? 'Hand off to the other barangay' : to === DAINE_I ? 'Assign Daine I review' : 'Assign Daine II review'}
+                      </button>
+                    ))}
+                  </div>
+                )
+              })}
+            </div>
+          )}
         </div>
 
         {/* Scope & Refresh */}
@@ -1187,7 +1246,7 @@ function AdminComplaintsRoute() {
           ) : (
             <Badge variant="secondary" className="text-xs px-3 py-1.5 gap-1.5">
               <Layers className="h-3.5 w-3.5 text-primary" />
-              Dual-Barangay Blotter Scope
+              Counts only. Case text stays in each barangay queue.
             </Badge>
           )}
 
@@ -1433,7 +1492,7 @@ function AdminComplaintsRoute() {
                   </TableRow>
                 ) : (
                   filteredComplaints.map((complaint: any) => {
-                    const docketNo = `BLOTTER-${complaint.barangay === 'daine_2' ? 'D2' : 'D1'}-${complaint.id.slice(0, 8).toUpperCase()}`
+                    const docketNo = blotterDocket(complaint.service_barangay_id, complaint.id)
                     const isBusy = isUpdatingFast === complaint.id
 
                     return (
@@ -1445,7 +1504,7 @@ function AdminComplaintsRoute() {
                         <TableCell className="align-top py-3.5">
                           <div className="space-y-1">
                             <CopyDocketCode code={docketNo} />
-                            <JurisdictionBadge barangay={complaint.barangay} />
+                            <span className="text-xs font-semibold">{queueLabel(complaint.routing_status, complaint.service_barangay_id)}</span>
                           </div>
                         </TableCell>
 
@@ -1522,6 +1581,24 @@ function AdminComplaintsRoute() {
                         {/* Lupon Actions (Min 44px touch targets) */}
                         <TableCell className="align-top py-3.5 text-right pr-6">
                           <div className="flex items-center justify-end gap-2 flex-wrap">
+                            {complaint.routing_status === 'venue_review'
+                              && complaint.service_barangay_id
+                              && complaint.status !== 'resolved'
+                              && complaint.status !== 'dismissed' && (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                className="min-h-[44px] px-3 font-semibold text-xs"
+                                onClick={() => {
+                                  const to = complaint.service_barangay_id === DAINE_I ? DAINE_II : DAINE_I
+                                  transferHeldComplaint({ data: { id: complaint.id, to } })
+                                    .then(() => router.invalidate())
+                                    .catch((error: { message?: string }) => toast.error(error?.message || 'Handoff failed'))
+                                }}
+                              >
+                                Hand off to the other barangay
+                              </Button>
+                            )}
                             {/* Generate Summons Notice (Patawag) */}
                             <Button
                               type="button"

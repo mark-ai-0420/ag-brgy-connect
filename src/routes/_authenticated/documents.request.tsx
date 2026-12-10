@@ -2,7 +2,6 @@ import { createFileRoute, useNavigate, Link } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import { createSupabaseServerClient } from '#/lib/supabase.server'
 import { getAuthSession } from '#/server/auth'
-import { getTenantBarangay } from '#/server/tenant'
 import { useAuth } from '#/hooks/useAuth'
 import { useForm } from 'react-hook-form'
 import { z } from 'zod'
@@ -45,9 +44,9 @@ import { useState, useMemo } from 'react'
 import {
   fullNameSchema,
   optionalPhPhoneSchema,
-  barangayUnitSchema,
   formatPHPhone,
 } from '#/lib/validation'
+import { verifiedLegacyMarker } from '#/server/routing'
 
 const formSchema = z.object({
   document_type: z.enum([
@@ -63,7 +62,6 @@ const formSchema = z.object({
   phone: optionalPhPhoneSchema,
   address: z.string().optional(),
   purok: z.string().optional(),
-  barangay: barangayUnitSchema.default('daine_1'),
 })
 
 type FormValues = z.infer<typeof formSchema>
@@ -74,7 +72,7 @@ const getRequestFormData = createServerFn({ method: 'GET' }).handler(async () =>
   const supabase = createSupabaseServerClient()
   const { data: profile } = await supabase
     .from('profiles')
-    .select('id, full_name, phone, address, purok, barangay, email')
+    .select('id, full_name, phone, address, purok, barangay, residence_verified_at, email')
     .eq('id', user.id)
     .maybeSingle()
 
@@ -86,7 +84,8 @@ const getRequestFormData = createServerFn({ method: 'GET' }).handler(async () =>
       phone: '',
       address: '',
       purok: '',
-      barangay: ((user.user_metadata as any)?.barangay as 'daine_1' | 'daine_2') || ('daine_1' as const),
+      barangay: null,
+      residence_verified_at: null,
       email: user.email,
     },
   }
@@ -102,9 +101,8 @@ const submitDocumentRequest = createServerFn({ method: 'POST' })
       throw new Error('Not authenticated')
     }
 
-    const tenant = await getTenantBarangay({ data: data.barangay || 'daine-1' })
-
-    // Sync profile details if edited
+    // Residence on the profile decides the secretary queue. The form must not
+    // overwrite that residence from a selected or default unit.
     if (data.phone || data.address || data.purok || data.full_name) {
       await supabase
         .from('profiles')
@@ -113,7 +111,6 @@ const submitDocumentRequest = createServerFn({ method: 'POST' })
           ...(data.phone ? { phone: data.phone } : {}),
           ...(data.address ? { address: data.address } : {}),
           ...(data.purok ? { purok: data.purok } : {}),
-          ...(data.barangay ? { barangay: tenant.slug, barangay_id: tenant.id } : {}),
         })
         .eq('id', session.user.id)
     }
@@ -125,8 +122,8 @@ const submitDocumentRequest = createServerFn({ method: 'POST' })
         document_type: data.document_type,
         purpose: data.purpose,
         status: 'pending',
-        barangay: tenant.slug,
-        barangay_id: tenant.id,
+        barangay: null,
+        barangay_id: null,
       })
       .select('id')
       .single()
@@ -243,7 +240,6 @@ function DocumentRequestRoute() {
       phone: profile?.phone || '',
       address: profile?.address || '',
       purok: profile?.purok || '',
-      barangay: (profile?.barangay as 'daine_1' | 'daine_2') || 'daine_1',
     },
   })
 
@@ -251,7 +247,7 @@ function DocumentRequestRoute() {
   const currentDocType = form.watch('document_type')
   const currentFullName = form.watch('full_name')
   const currentPurpose = form.watch('purpose')
-  const currentBarangay = form.watch('barangay')
+  const residenceVerified = Boolean(profile?.residence_verified_at && verifiedLegacyMarker(profile?.barangay))
 
   const selectedDocConfig = useMemo(() => {
     return DOCUMENT_TYPES.find((d) => d.id === currentDocType) || DOCUMENT_TYPES[0]
@@ -281,7 +277,6 @@ function DocumentRequestRoute() {
       form.setValue('phone', profile.phone || '')
       form.setValue('address', profile.address || '')
       form.setValue('purok', profile.purok || '')
-      form.setValue('barangay', (profile.barangay as 'daine_1' | 'daine_2') || 'daine_1')
       toast.success('Resident profile information restored.')
     }
   }
@@ -365,10 +360,10 @@ function DocumentRequestRoute() {
             </div>
             <div className="min-w-0">
               <p className="text-xs sm:text-sm font-bold tracking-tight text-emerald-950 dark:text-emerald-100">
-                Resident Profile Connected &amp; Verified
+                {residenceVerified ? 'Resident profile connected and verified' : 'Residence not verified'}
               </p>
               <p className="text-xs text-emerald-700 dark:text-emerald-300 truncate">
-                Pre-populated from {profile?.full_name || 'your official record'} • {profile?.barangay === 'daine_2' ? 'Barangay Daine 2' : 'Barangay Daine 1'}
+                Pre-populated from {profile?.full_name || 'your official record'} • {profile?.residence_verified_at && verifiedLegacyMarker(profile?.barangay) === 'daine_2' ? 'Barangay Daine 2' : profile?.residence_verified_at && verifiedLegacyMarker(profile?.barangay) === 'daine_1' ? 'Barangay Daine 1' : 'Residence not verified'}
               </p>
             </div>
           </div>
@@ -622,35 +617,19 @@ function DocumentRequestRoute() {
                         )}
                       />
 
-                      {/* Barangay Jurisdiction */}
-                      <FormField
-                        control={form.control}
-                        name="barangay"
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel className="text-xs font-semibold flex items-center gap-1.5">
-                              <Building2 className="h-3.5 w-3.5 text-muted-foreground" />
-                              Barangay Jurisdiction <span className="text-destructive">*</span>
-                            </FormLabel>
-                            <Select onValueChange={field.onChange} value={field.value}>
-                              <FormControl>
-                                <SelectTrigger className="min-h-[44px] rounded-xl text-sm">
-                                  <SelectValue placeholder="Select Barangay" />
-                                </SelectTrigger>
-                              </FormControl>
-                              <SelectContent>
-                                <SelectItem value="daine_1" className="min-h-[44px]">
-                                  Barangay Daine 1
-                                </SelectItem>
-                                <SelectItem value="daine_2" className="min-h-[44px]">
-                                  Barangay Daine 2
-                                </SelectItem>
-                              </SelectContent>
-                            </Select>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
+                      <FormItem>
+                        <FormLabel className="text-xs font-semibold flex items-center gap-1.5">
+                          <Building2 className="h-3.5 w-3.5 text-muted-foreground" />
+                          Verified residence
+                        </FormLabel>
+                        <p className="min-h-[44px] rounded-xl border bg-muted/40 px-3 py-2.5 text-sm">
+                          {profile?.residence_verified_at && verifiedLegacyMarker(profile?.barangay) === 'daine_2'
+                            ? 'Barangay Daine 2'
+                            : profile?.residence_verified_at && verifiedLegacyMarker(profile?.barangay) === 'daine_1'
+                              ? 'Barangay Daine 1'
+                              : 'Residence is not verified. This request is held for review and is not sent to a barangay queue.'}
+                        </p>
+                      </FormItem>
 
                       {/* Purok / Sitio */}
                       <FormField
@@ -817,7 +796,7 @@ function DocumentRequestRoute() {
                         <span>Estimated Turnaround: {selectedDocConfig.turnaround}</span>
                       </div>
                       <p className="text-xs text-blue-800 dark:text-blue-300 leading-relaxed">
-                        Pickup at {currentBarangay === 'daine_2' ? 'Barangay Daine 2 Hall' : 'Barangay Daine 1 Hall'} during official office hours (Mon-Fri, 8:00 AM – 5:00 PM).
+                        Pickup hall is the verified residence queue. An unverified residence stays held and is not sent to Daine I.
                       </p>
                     </div>
 
