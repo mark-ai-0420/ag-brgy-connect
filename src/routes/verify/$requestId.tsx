@@ -38,6 +38,7 @@ export interface VerifiedDocument {
   updated_at?: string
   resident_name?: string | null
   barangay?: string | null
+  barangay_id?: string | null
   barangay_name?: string | null
 }
 

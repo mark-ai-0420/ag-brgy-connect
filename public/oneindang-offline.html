@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en-PH">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="format-detection" content="telephone=no">
+  <meta name="theme-color" content="#133834">
+  <title>Offline emergency guidance | OneIndang</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: system-ui, sans-serif;
+      line-height: 1.55;
+      background: #f6f4ee;
+      color: #152823;
+    }
+    body { margin: 0; }
+    .wrap {
+      box-sizing: border-box;
+      max-width: 40rem;
+      margin-inline: auto;
+      padding-inline: clamp(1rem, 5vw, 2rem);
+    }
+    header { background: #133834; color: #fff; }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: .75rem;
+      padding-block: .75rem;
+      font-size: 1.125rem;
+      font-weight: 700;
+    }
+    main { padding-block: clamp(1.25rem, 5vw, 2.5rem) 2rem; }
+    h1, h2, p { margin: 0; }
+    .status { font-weight: 700; }
+    h1 { margin-block: .25rem 1rem; font-size: clamp(1.75rem, 6vw, 2.5rem); line-height: 1.15; }
+    .urgent {
+      color: #471a14;
+      background: #fce8df;
+      border-inline-start: .25rem solid #913e2d;
+      padding: clamp(.75rem, 4vw, 1.25rem);
+    }
+    .urgent h2 { font-size: 1rem; }
+    .number { display: block; font-size: 3rem; font-weight: 800; line-height: 1.12; }
+    .practice { margin-block-start: 1.25rem; }
+    .practice h2 { font-size: 1.125rem; margin-block-end: .25rem; }
+    .practice p + p { margin-block-start: .75rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap brand">
+      OneIndang
+    </div>
+  </header>
+  <main class="wrap">
+    <p class="status">Offline</p>
+    <h1>Emergency guidance</h1>
+    <section class="urgent" aria-labelledby="emergency-heading">
+      <h2 id="emergency-heading">For a real emergency</h2>
+      <p>Call the Philippine national emergency hotline <strong class="number">911</strong> from a phone with service. Do not wait for OneIndang to reconnect.</p>
+    </section>
+    <section class="practice" aria-labelledby="practice-heading">
+      <h2 id="practice-heading">Practice only, not live dispatch</h2>
+      <p>You cannot submit a drill or receive an acknowledgment while offline. This page does not contact responders.</p>
+      <p>When your internet connection returns, reload OneIndang to resume practice.</p>
+    </section>
+  </main>
+</body>
+</html>

@@ -1,0 +1,20 @@
+{
+  "id": "/oneindang",
+  "name": "OneIndang",
+  "short_name": "OneIndang",
+  "description": "Emergency guidance and drill practice for Indang. Practice only, not live dispatch.",
+  "lang": "en-PH",
+  "start_url": "/oneindang",
+  "scope": "/oneindang",
+  "display": "standalone",
+  "background_color": "#f6f4ee",
+  "theme_color": "#133834",
+  "icons": [
+    {
+      "src": "/oneindang-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

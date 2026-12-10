@@ -7,7 +7,12 @@ import viteReact from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { nitro } from 'nitro/vite'
 
+const exerciseApi = process.env.VITE_SUPABASE_URL
+const exerciseOrigin = process.env.VITE_ONEINDANG_EXERCISE === '1' && exerciseApi &&
+  /^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?\/?$/.test(exerciseApi) ? new URL(exerciseApi).origin : null
+
 const config = defineConfig({
+  envDir: exerciseOrigin ? false : undefined,
   resolve: { tsconfigPaths: true },
   build: {
     target: 'esnext',
@@ -50,6 +55,11 @@ const config = defineConfig({
               "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https: wss:; frame-ancestors 'none';",
           },
         },
+        ...(exerciseOrigin ? { '/oneindang/**': { headers: {
+          'Cache-Control': 'no-store',
+          'X-Robots-Tag': 'noindex, nofollow',
+          'Content-Security-Policy': `default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ${exerciseOrigin}; frame-ancestors 'none'`,
+        } } } : {}),
         '/assets/**': { headers: { 'cache-control': 'public, max-age=31536000, immutable' } },
         '/seed-images/**': { headers: { 'cache-control': 'public, max-age=31536000, immutable' } },
       },
