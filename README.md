@@ -9,6 +9,10 @@ pnpm install
 pnpm dev
 ```
 
+## OneIndang council exercise
+
+The OneIndang exercise runs only on a disposable, loopback Supabase instance. It does not change the default BrgyConnect portal or send real requests or alerts. See the [launch and walkthrough guide](docs/oneindang-walkthrough.md) and the [one-page council brief](docs/oneindang-council-brief.html).
+
 # Building For Production
 
 To build this application for production:

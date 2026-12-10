@@ -33,6 +33,7 @@ import { Route as EventsIndexRouteImport } from './routes/events/index'
 import { Route as EventsEventIdRouteImport } from './routes/events/$eventId'
 import { Route as MapIndexRouteImport } from './routes/map/index'
 import { Route as OfficialsIndexRouteImport } from './routes/officials/index'
+import { Route as OneindangIndexRouteImport } from './routes/oneindang/index'
 import { Route as VerifyRequestIdRouteImport } from './routes/verify/$requestId'
 import { Route as AuthenticatedAdminIndexRouteImport } from './routes/_authenticated/admin/index'
 import { Route as AuthenticatedAdminAnnouncementsRouteImport } from './routes/_authenticated/admin/announcements'
@@ -174,6 +175,11 @@ const OfficialsIndexRoute = OfficialsIndexRouteImport.update({
   path: '/officials/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const OneindangIndexRoute = OneindangIndexRouteImport.update({
+  id: '/oneindang/',
+  path: '/oneindang/',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const VerifyRequestIdRoute = VerifyRequestIdRouteImport.update({
   id: '/verify/$requestId',
   path: '/verify/$requestId',
@@ -313,6 +319,7 @@ export interface FileRoutesByFullPath {
   '/events/': typeof EventsIndexRoute
   '/map/': typeof MapIndexRoute
   '/officials/': typeof OfficialsIndexRoute
+  '/oneindang/': typeof OneindangIndexRoute
   '/admin/announcements': typeof AuthenticatedAdminAnnouncementsRoute
   '/admin/barangays': typeof AuthenticatedAdminBarangaysRoute
   '/admin/businesses': typeof AuthenticatedAdminBusinessesRoute
@@ -356,6 +363,7 @@ export interface FileRoutesByTo {
   '/events': typeof EventsIndexRoute
   '/map': typeof MapIndexRoute
   '/officials': typeof OfficialsIndexRoute
+  '/oneindang': typeof OneindangIndexRoute
   '/admin/announcements': typeof AuthenticatedAdminAnnouncementsRoute
   '/admin/barangays': typeof AuthenticatedAdminBarangaysRoute
   '/admin/businesses': typeof AuthenticatedAdminBusinessesRoute
@@ -402,6 +410,7 @@ export interface FileRoutesById {
   '/events/': typeof EventsIndexRoute
   '/map/': typeof MapIndexRoute
   '/officials/': typeof OfficialsIndexRoute
+  '/oneindang/': typeof OneindangIndexRoute
   '/_authenticated/admin/announcements': typeof AuthenticatedAdminAnnouncementsRoute
   '/_authenticated/admin/barangays': typeof AuthenticatedAdminBarangaysRoute
   '/_authenticated/admin/businesses': typeof AuthenticatedAdminBusinessesRoute
@@ -448,6 +457,7 @@ export interface FileRouteTypes {
     | '/events/'
     | '/map/'
     | '/officials/'
+    | '/oneindang/'
     | '/admin/announcements'
     | '/admin/barangays'
     | '/admin/businesses'
@@ -491,6 +501,7 @@ export interface FileRouteTypes {
     | '/events'
     | '/map'
     | '/officials'
+    | '/oneindang'
     | '/admin/announcements'
     | '/admin/barangays'
     | '/admin/businesses'
@@ -536,6 +547,7 @@ export interface FileRouteTypes {
     | '/events/'
     | '/map/'
     | '/officials/'
+    | '/oneindang/'
     | '/_authenticated/admin/announcements'
     | '/_authenticated/admin/barangays'
     | '/_authenticated/admin/businesses'
@@ -579,6 +591,7 @@ export interface RootRouteChildren {
   EventsIndexRoute: typeof EventsIndexRoute
   MapIndexRoute: typeof MapIndexRoute
   OfficialsIndexRoute: typeof OfficialsIndexRoute
+  OneindangIndexRoute: typeof OneindangIndexRoute
   VerifyResidentResidentIdRoute: typeof VerifyResidentResidentIdRoute
 }
 
@@ -750,6 +763,13 @@ declare module '@tanstack/react-router' {
       path: '/officials'
       fullPath: '/officials/'
       preLoaderRoute: typeof OfficialsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/oneindang/': {
+      id: '/oneindang/'
+      path: '/oneindang'
+      fullPath: '/oneindang/'
+      preLoaderRoute: typeof OneindangIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/verify/$requestId': {
@@ -972,6 +992,7 @@ const rootRouteChildren: RootRouteChildren = {
   EventsIndexRoute: EventsIndexRoute,
   MapIndexRoute: MapIndexRoute,
   OfficialsIndexRoute: OfficialsIndexRoute,
+  OneindangIndexRoute: OneindangIndexRoute,
   VerifyResidentResidentIdRoute: VerifyResidentResidentIdRoute,
 }
 export const routeTree = rootRouteImport

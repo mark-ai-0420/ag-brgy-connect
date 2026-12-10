@@ -23,6 +23,7 @@ import { KaDaineChatbot } from '#/components/chat/KaDaineChatbot'
 import { SessionTimeoutModal } from '#/components/auth/SessionTimeoutModal'
 import { OfflineIndicator } from '#/components/common/OfflineIndicator'
 import { PWAInstallBanner } from '#/components/common/PWAInstallBanner'
+import { isOneIndangPath, oneIndangEnabled } from '#/lib/oneindang/config'
 import {
   DefaultErrorComponent,
   DefaultNotFoundComponent,
@@ -34,102 +35,108 @@ interface MyRouterContext {
 }
 
 export const Route = createRootRouteWithContext<MyRouterContext>()({
-  head: () => ({
-    meta: [
-      {
-        charSet: 'utf-8',
-      },
-      {
-        name: 'viewport',
-        content: 'width=device-width, initial-scale=1',
-      },
-      {
-        title: 'BrgyConnect | Barangay Daine, Indang, Cavite',
-      },
-      {
-        name: 'description',
-        content:
-          "BrgyConnect: Official digital portal of Barangay Daine, Indang, Cavite for community services, document requests, announcements, and local business directory.",
-      },
-      {
-        name: 'theme-color',
-        content: '#0038A8',
-      },
-      {
-        name: 'mobile-web-app-capable',
-        content: 'yes',
-      },
-      {
-        name: 'apple-mobile-web-app-capable',
-        content: 'yes',
-      },
-      {
-        name: 'apple-mobile-web-app-status-bar-style',
-        content: 'black-translucent',
-      },
-      {
-        name: 'apple-mobile-web-app-title',
-        content: 'BrgyConnect',
-      },
-      {
-        property: 'og:title',
-        content: 'BrgyConnect | Barangay Daine, Indang, Cavite',
-      },
-      {
-        property: 'og:description',
-        content:
-          "BrgyConnect: Official digital portal of Barangay Daine, Indang, Cavite for community services, document requests, announcements, and local business directory.",
-      },
-      {
-        property: 'og:type',
-        content: 'website',
-      },
-      {
-        property: 'og:image',
-        content: '/logo.jpg',
-      },
-      {
-        name: 'twitter:card',
-        content: 'summary_large_image',
-      },
-      {
-        name: 'twitter:image',
-        content: '/logo.jpg',
-      },
-    ],
-    links: [
-      {
-        rel: 'preconnect',
-        href: 'https://fonts.googleapis.com',
-      },
-      {
-        rel: 'preconnect',
-        href: 'https://fonts.gstatic.com',
-        crossOrigin: 'anonymous',
-      },
-      {
-        rel: 'stylesheet',
-        // impeccable-disable-next-line overused-font -- user-mandated brand typography
-        href: 'https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap',
-      },
-      {
-        rel: 'stylesheet',
-        href: appCss,
-      },
-      {
-        rel: 'icon',
-        href: '/logo.jpg',
-      },
-      {
-        rel: 'apple-touch-icon',
-        href: '/logo.jpg',
-      },
-      {
-        rel: 'manifest',
-        href: '/manifest.json',
-      },
-    ],
-  }),
+  head: ({ matches }) => {
+    const demo = oneIndangEnabled && matches.some(match => isOneIndangPath(match.pathname))
+    const title = demo ? 'OneIndang | Municipal exercise' : 'BrgyConnect | Barangay Daine, Indang, Cavite'
+    const description = demo ? 'OneIndang municipal exercise for Indang, Cavite. No live intake or dispatch.' :
+      'BrgyConnect: Official digital portal of Barangay Daine, Indang, Cavite for community services, document requests, announcements, and local business directory.'
+    const icon = demo ? '/oneindang-icon.svg' : '/logo.jpg'
+    return {
+      meta: [
+        {
+          charSet: 'utf-8',
+        },
+        {
+          name: 'viewport',
+          content: 'width=device-width, initial-scale=1',
+        },
+        {
+          title,
+        },
+        {
+          name: 'description',
+          content: description,
+        },
+        {
+          name: 'theme-color',
+          content: '#0038A8',
+        },
+        {
+          name: 'mobile-web-app-capable',
+          content: 'yes',
+        },
+        {
+          name: 'apple-mobile-web-app-capable',
+          content: 'yes',
+        },
+        {
+          name: 'apple-mobile-web-app-status-bar-style',
+          content: 'black-translucent',
+        },
+        {
+          name: 'apple-mobile-web-app-title',
+          content: demo ? 'OneIndang' : 'BrgyConnect',
+        },
+        {
+          property: 'og:title',
+          content: title,
+        },
+        {
+          property: 'og:description',
+          content: description,
+        },
+        {
+          property: 'og:type',
+          content: 'website',
+        },
+        {
+          property: 'og:image',
+          content: icon,
+        },
+        {
+          name: 'twitter:card',
+          content: 'summary_large_image',
+        },
+        {
+          name: 'twitter:image',
+          content: icon,
+        },
+        ...(demo ? [{ name: 'robots', content: 'noindex, nofollow' }] : []),
+      ],
+      links: [
+        ...(!demo ? [{
+          rel: 'preconnect',
+          href: 'https://fonts.googleapis.com',
+        },
+        {
+          rel: 'preconnect',
+          href: 'https://fonts.gstatic.com',
+          crossOrigin: 'anonymous' as const,
+        },
+        {
+          rel: 'stylesheet',
+          // impeccable-disable-next-line overused-font -- user-mandated brand typography
+          href: 'https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap',
+        }] : []),
+        {
+          rel: 'stylesheet',
+          href: appCss,
+        },
+        {
+          rel: 'icon',
+          href: icon,
+        },
+        {
+          rel: 'apple-touch-icon',
+          href: icon,
+        },
+        {
+          rel: 'manifest',
+          href: demo ? '/oneindang-manifest.webmanifest' : '/manifest.json',
+        },
+      ],
+    }
+  },
   errorComponent: DefaultErrorComponent,
   notFoundComponent: DefaultNotFoundComponent,
   pendingComponent: DefaultPendingComponent,
@@ -139,18 +146,21 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
 
 function RootComponent() {
   const pathname = useRouterState({ select: (s) => s.location.pathname })
+  const demo = oneIndangEnabled && isOneIndangPath(pathname)
   const shouldSuppressFloating =
     pathname.startsWith('/auth') ||
     pathname.startsWith('/admin') ||
     (pathname.startsWith('/directory/') && pathname !== '/directory')
 
   useEffect(() => {
-    if ('serviceWorker' in navigator) {
+    if (!oneIndangEnabled && 'serviceWorker' in navigator) {
       navigator.serviceWorker.register('/sw.js').catch(() => {
         // SW registration failed silently
       })
     }
   }, [])
+
+  if (demo) return <Outlet />
 
   return (
     <AuthProvider>
@@ -205,7 +215,7 @@ function RootDocument({ children }: { children: ReactNode }) {
         {children}
         
         <Toaster richColors position="top-right" />
-        {process.env.NODE_ENV === 'development' && (
+        {process.env.NODE_ENV === 'development' && !oneIndangEnabled && (
           <TanStackDevtools
             config={{
               position: 'top-left',
