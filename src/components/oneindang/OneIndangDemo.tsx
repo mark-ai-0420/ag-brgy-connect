@@ -139,7 +139,7 @@ function ResidentRequests({ client, userId, identity }: { client: ExerciseClient
   const send = useExerciseAction()
   const item = indangBarangays.find(entry => entry.psgc === place)
   const marker: PilotPlace | null = place === '0402110012' ? 'daine_1' : place === '0402110007' ? 'buna_lejos_1' : null
-  const closed = Boolean(place && (!marker || (kind === 'practice' && marker !== 'buna_lejos_1')))
+  const closed = kind !== 'clearance' && Boolean(place && (!marker || (kind === 'practice' && marker !== 'buna_lejos_1')))
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()

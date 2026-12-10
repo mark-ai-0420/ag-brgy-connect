@@ -11,6 +11,8 @@ const accounts: Record<string, string> = process.env.ONEINDANG_PASSWORDS_FILE
 const key = process.env.VITE_SUPABASE_ANON_KEY ?? ''
 const evidence = process.env.ONEINDANG_EVIDENCE
 const demo = '/oneindang'
+const daineId = '11111111-1111-1111-1111-111111111111'
+const bunaId = 'c3a1d0e6-78d7-4705-b52f-996f3be10007'
 
 async function login(page: Page, account: string) {
   await page.goto(demo)
@@ -57,8 +59,12 @@ function findReference(text: string | null) {
 
 test('council approval: complaints follow confirmed service location and staff/attachment access stays scoped', async ({ page, browser, baseURL }, info) => {
   await login(page, 'resident')
-  const initialHome = 'Home barangay: Daine I. Changing service location does not change your home.'
-  await expect(page.getByText(initialHome)).toBeVisible()
+  await expect(page.getByText('Home barangay: Daine I. Changing service location does not change your home.')).toBeVisible()
+  const resident = await asAccount('resident')
+  const profileBefore = await resident.client.from('profiles').select('barangay,barangay_id,residence_verified_at').eq('id', resident.user.id).single()
+  expect(profileBefore.error).toBeNull()
+  expect(profileBefore.data).toMatchObject({ barangay: 'daine_1', barangay_id: daineId })
+  expect(profileBefore.data?.residence_verified_at).toBeTruthy()
   const daineTitle = `Daine streetlight practice ${info.repeatEachIndex}`
   const bunaTitle = `Buna road concern practice ${info.repeatEachIndex}`
   const location = page.getByLabel('Service location barangay')
@@ -82,7 +88,12 @@ test('council approval: complaints follow confirmed service location and staff/a
   const receipt = page.getByText(/sent to Buna Lejos I admin triage.*Sample attachment linked/)
   await expect(receipt).toBeVisible()
   const id = findReference(await receipt.textContent())
-  await expect(page.getByText(initialHome)).toBeVisible()
+  const profileAfter = await resident.client.from('profiles').select('barangay,barangay_id,residence_verified_at').eq('id', resident.user.id).single()
+  expect(profileAfter.error).toBeNull()
+  expect(profileAfter.data).toEqual(profileBefore.data)
+  const complaint = await resident.client.from('complaints').select('home_barangay_id,service_barangay_id').eq('id', id).single()
+  expect(complaint.error).toBeNull()
+  expect(complaint.data).toEqual({ home_barangay_id: daineId, service_barangay_id: bunaId })
   await photo(page, 'oneindang-complaint-receipt', '#requests')
 
   await location.selectOption('')
@@ -132,9 +143,19 @@ test('council approval: secretary receives the verified-residence clearance, his
   await login(page, 'resident')
   await page.getByRole('button', { name: 'Check GPS availability' }).click()
   await expect(page.getByText(/no accepted boundary data/)).toBeVisible()
-  await page.getByLabel('Service location barangay').selectOption({ label: 'Buna Lejos I' })
-  await page.getByLabel('Exercise service').selectOption('clearance')
-  await page.getByRole('button', { name: 'Request practice clearance' }).click()
+  const location = page.getByLabel('Service location barangay')
+  const service = page.getByLabel('Exercise service')
+  const requestClearance = page.getByRole('button', { name: 'Request practice clearance' })
+  await location.selectOption({ label: 'Daine II' })
+  await expect(page.getByRole('button', { name: 'File practice complaint' })).toBeDisabled()
+  await service.selectOption('clearance')
+  await expect(requestClearance).toBeEnabled()
+  await service.selectOption('complaint')
+  await location.selectOption({ label: 'Outside Indang' })
+  await expect(page.getByRole('button', { name: 'File practice complaint' })).toBeDisabled()
+  await service.selectOption('clearance')
+  await expect(requestClearance).toBeEnabled()
+  await requestClearance.click()
   const clearance = page.getByText(/sent to the Daine I secretary using verified residence/)
   await expect(clearance).toBeVisible()
   const reference = (await clearance.textContent())?.split(' ')[1]
@@ -190,6 +211,8 @@ test('council approval: responsive branding, GPS fallbacks, and signed-out offli
   await expect(page.getByRole('link', { name: 'Call 911' })).toHaveAttribute('href', 'tel:911')
   await expect(page.getByText('Showing 36 of 36 barangays', { exact: true })).toBeVisible()
   await expect(page.getByRole('link', { name: /^View exercise requests for/ })).toHaveCount(2)
+  await expect(page.getByText('Emergency guidance is ready for offline use.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeEnabled()
   await photo(page, 'oneindang-portal-desktop')
   const search = page.getByLabel('Search by barangay name or PSGC code')
   await search.fill('Buna Lejos')
@@ -213,6 +236,7 @@ test('council approval: responsive branding, GPS fallbacks, and signed-out offli
     await device.goto(demo)
     await expect(device.getByRole('heading', { name: 'OneIndang', exact: true })).toBeVisible()
     await expect(device.getByText('Emergency guidance is ready for offline use.')).toBeVisible()
+    await expect(device.getByRole('button', { name: 'Sign in', exact: true })).toBeEnabled()
     await expect(device.getByRole('link', { name: 'Call 911' })).toBeVisible()
     await expect(device.getByRole('heading', { name: 'Sign in to OneIndang' })).toBeVisible()
     expect(await device.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
