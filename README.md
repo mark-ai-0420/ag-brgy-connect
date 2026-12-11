@@ -9,6 +9,12 @@ pnpm install
 pnpm dev
 ```
 
+## BrgyConnect offline access
+
+After an online visit installs the BrgyConnect service worker, opening `/emergency` without an internet connection shows static 911 guidance. Reconnect and reload for the full directory. Opening other portal pages or fetching live data requires a connection; the service worker does not store or replay those responses.
+
+The worker precaches only `/logo.jpg`, `/manifest.json`, and `/emergency-offline.html`. On activation it removes the old `brgyconnect-v1` and `brgyconnect-v2` caches without clearing OneIndang or other browser storage. The [browser walkthrough](tests/e2e/brgyconnect-offline.spec.ts) verifies those boundaries using a disposable browser profile.
+
 ## OneIndang council exercise
 
 The OneIndang exercise runs only on a disposable, loopback Supabase instance. It does not change the default BrgyConnect portal or send real requests or alerts. See the [launch and walkthrough guide](docs/oneindang-walkthrough.md) and the [one-page council brief](docs/oneindang-council-brief.html).

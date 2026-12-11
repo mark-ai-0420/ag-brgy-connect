@@ -94,7 +94,7 @@ export function PWAInstallBanner() {
                 </span>
               </h4>
               <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">
-                Access emergency contacts, digital resident ID, and document tracking even when offline.
+                Open BrgyConnect from your home screen. Emergency Hotlines can show 911 guidance offline.
               </p>
             </div>
           </div>
