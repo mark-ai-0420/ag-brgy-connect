@@ -298,7 +298,7 @@ function EmergencyRoute() {
       {isOffline && (
         <aside
           role="status"
-          aria-label="Offline Mode Notification: Resilient Emergency Directory"
+          aria-label="Emergency directory connection status"
           className="bg-amber-900 text-white px-4 py-3.5 shadow-xl border-b-2 border-amber-600 animate-in slide-in-from-top duration-300"
         >
           <div className="container mx-auto max-w-6xl flex flex-col md:flex-row items-start md:items-center justify-between gap-3">
@@ -314,11 +314,11 @@ function EmergencyRoute() {
                   </span>
                   <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold uppercase tracking-wider bg-emerald-400 text-emerald-950 shadow-xs">
                     <ShieldCheck className="h-3 w-3" />
-                    Locally Cached Directory
+                    Directory already open
                   </span>
                 </div>
                 <p className="text-xs sm:text-sm font-semibold leading-relaxed text-amber-50">
-                  Lokal na naka-imbak ang mga numero para sa bagyo at brownout. Lahat ng hotlines ay maaari pa ring tawagan gamit ang standard direct phone call kahit walang Wi-Fi o cellular data.
+                  Makikita pa rin ang mga numerong nasa pahinang ito. Kailangan ng signal ng telepono para makatawag.
                 </p>
               </div>
             </div>
@@ -364,14 +364,13 @@ function EmergencyRoute() {
               </div>
             </div>
 
-            {/* Offline & Resilient Local Cache Badge */}
             <div className="hidden lg:flex flex-col items-end gap-1.5 p-3 rounded-2xl bg-white/10 backdrop-blur-sm border border-white/15 text-right">
               <div className="flex items-center gap-2 text-xs font-bold text-amber-200">
                 <ShieldCheck className="h-4 w-4 text-emerald-300" />
-                <span>24/7 Resilient Directory</span>
+                <span>911 guidance offline</span>
               </div>
               <p className="text-xs text-white/80 max-w-[220px]">
-                Pre-cached for instant dialing during typhoons, floods, and electrical outages.
+                After an online visit, this page can show 911 guidance without internet.
               </p>
             </div>
           </div>

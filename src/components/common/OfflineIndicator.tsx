@@ -42,7 +42,7 @@ export function OfflineIndicator() {
           <div className="container mx-auto flex items-center justify-center gap-2.5 text-center">
             <WifiOff className="h-4 w-4 shrink-0 animate-pulse text-amber-200" />
             <span>
-              <strong>Offline Mode Active:</strong> Naka-cache ang mga nakaraang records. Maaari pa ring tawagan ang emergency hotlines nang direkta.
+              <strong>Offline Mode Active:</strong> Kailangan ng internet para sa mga online na serbisyo. Para sa emergency, tumawag sa 911 mula sa teleponong may signal.
             </span>
           </div>
           <button
