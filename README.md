@@ -15,6 +15,14 @@ After an online visit installs the BrgyConnect service worker, opening `/emergen
 
 The worker precaches only `/logo.jpg`, `/manifest.json`, and `/emergency-offline.html`. On activation it removes the old `brgyconnect-v1` and `brgyconnect-v2` caches without clearing OneIndang or other browser storage. The [browser walkthrough](tests/e2e/brgyconnect-offline.spec.ts) verifies those boundaries using a disposable browser profile.
 
+## Digital Resident ID storage
+
+The dashboard shows the Digital Resident ID only when the loaded profile matches the current signed-in resident. BrgyConnect does not save an offline ID in browser storage. The dashboard and the ID profile response tell HTTP caches not to store them. Signing out, including after inactivity, or signing in as another resident rechecks the session in open portal tabs before displaying an ID.
+
+When the portal starts or the session changes, it removes the old `cached_resident_id_profile` entry without reading it or clearing other preferences. A PNG you choose to download is a separate file: signing out cannot remove it, so avoid downloading your ID to a shared device. This policy does not change the offline 911 guidance.
+
+The [resident ID browser tests](tests/e2e/resident-id-storage.spec.ts) use disposable local accounts. Run them with `bash scripts/oneindang/run.sh --test tests/e2e/resident-id-storage.spec.ts` using the native CLI described in the [exercise setup](docs/oneindang-walkthrough.md).
+
 ## OneIndang council exercise
 
 The OneIndang exercise runs only on a disposable, loopback Supabase instance. It does not change the default BrgyConnect portal or send real requests or alerts. See the [launch and walkthrough guide](docs/oneindang-walkthrough.md) and the [one-page council brief](docs/oneindang-council-brief.html).

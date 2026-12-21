@@ -1,6 +1,8 @@
 import { createFileRoute, Link, redirect, useRouter } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
+import { setResponseHeader } from '@tanstack/react-start/server'
 import { createSupabaseServerClient } from '#/lib/supabase.server'
+import { useAuth } from '#/hooks/useAuth'
 import { getAuthSession } from '#/server/auth'
 import { useState, useEffect, useMemo } from 'react'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '#/components/ui/card'
@@ -49,12 +51,13 @@ const DOC_TYPE_LABELS: Record<string, string> = {
 
 const getMyResidentProfile = createServerFn({ method: 'GET' })
   .handler(async () => {
+    setResponseHeader('Cache-Control', 'private, no-store')
     const { user } = await getAuthSession()
     if (!user) return null
     const supabase = createSupabaseServerClient()
     const { data: profile } = await supabase
       .from('profiles')
-      .select('id, full_name, purok, barangay, avatar_url, phone, address, created_at, email')
+      .select('id, full_name, purok, barangay, avatar_url, created_at')
       .eq('id', user.id)
       .maybeSingle()
 
@@ -64,10 +67,7 @@ const getMyResidentProfile = createServerFn({ method: 'GET' })
       barangay: ((user.user_metadata as any)?.barangay as 'daine_1' | 'daine_2') || 'daine_1',
       purok: null,
       avatar_url: null,
-      phone: null,
-      address: null,
       created_at: new Date().toISOString(),
-      email: user.email,
     }
   })
 
@@ -121,6 +121,7 @@ export const Route = createFileRoute('/_authenticated/dashboard')({
     }
   },
   component: DashboardRoute,
+  headers: () => ({ 'Cache-Control': 'private, no-store' }),
   loader: async () => {
     const [documents, businesses, complaints, profile] = await Promise.all([
       getMyDocumentRequests(),
@@ -253,19 +254,16 @@ function BusinessStatusBadge({ status }: { status: string }) {
 function DashboardRoute() {
   const { documents = [], businesses = [], complaints = [], profile = null } = Route.useLoaderData() ?? {};
   const router = useRouter();
-  const [currentProfile, setCurrentProfile] = useState(profile);
+  const { user } = useAuth();
+  // A dashboard match can outlive its account, including on history navigation.
+  const currentProfile = profile?.id === user?.id ? profile : null;
   const [printModalOpen, setPrintModalOpen] = useState(false);
   const [selectedDoc, setSelectedDoc] = useState<any>(null);
   const [docFilter, setDocFilter] = useState<DocFilterType>('all');
 
   useEffect(() => {
-    setCurrentProfile(profile);
-  }, [profile]);
-
-  const handlePhotoUpdated = (newUrl: string) => {
-    setCurrentProfile((prev: any) => (prev ? { ...prev, avatar_url: newUrl } : prev));
-    router.invalidate();
-  };
+    if (user?.id && profile?.id && user.id !== profile.id) void router.invalidate();
+  }, [profile?.id, router, user?.id]);
 
   // Metrics for Document Requests
   const readyDocs = useMemo(
@@ -549,10 +547,7 @@ function DashboardRoute() {
             </div>
           </div>
           <div className="rounded-3xl border border-border bg-card p-4 sm:p-6 shadow-xs">
-            <DigitalResidentID
-              profile={currentProfile}
-              onPhotoUpdated={handlePhotoUpdated}
-            />
+            <DigitalResidentID key={currentProfile.id} profile={currentProfile} />
           </div>
         </section>
       )}

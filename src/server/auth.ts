@@ -1,4 +1,5 @@
 import { createServerFn } from '@tanstack/react-start';
+import { setResponseHeader } from '@tanstack/react-start/server';
 import { createSupabaseServerClient } from '#/lib/supabase.server';
 
 export type AdminJurisdiction = 'daine_1' | 'daine_2' | 'both' | string;
@@ -25,6 +26,7 @@ export function assertAdminScope(scope: unknown): AdminJurisdiction {
 
 export const getAuthSession = createServerFn({ method: 'GET' })
   .handler(async () => {
+    setResponseHeader('Cache-Control', 'private, no-store');
     const supabase = createSupabaseServerClient();
     const {
       data: { user },
