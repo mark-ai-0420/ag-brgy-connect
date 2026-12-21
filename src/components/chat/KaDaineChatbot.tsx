@@ -90,7 +90,7 @@ export function KaDaineChatbot() {
       {!isOpen && (
         <button
           onClick={() => setIsOpen(true)}
-          className="pointer-events-auto relative flex shrink-0 items-center justify-center w-14 h-14 bg-primary text-primary-foreground rounded-full shadow-lg hover:bg-primary/90 transition-transform hover:scale-105 group focus:outline-none focus:ring-4 focus:ring-primary/30 cursor-pointer"
+          className="pointer-events-auto relative flex shrink-0 items-center justify-center self-end w-14 h-14 bg-primary text-primary-foreground rounded-full shadow-lg hover:bg-primary/90 transition-transform hover:scale-105 group focus:outline-none focus:ring-4 focus:ring-primary/30 cursor-pointer"
           title="Chat with Ka-Daine AI Resident Assistant"
           aria-label="Chat with Ka-Daine AI Resident Assistant"
           aria-expanded={false}
@@ -109,7 +109,7 @@ export function KaDaineChatbot() {
         <div
           role="dialog"
           aria-label="Ka-Daine AI Resident Assistant Chat"
-          className="pointer-events-auto flex min-h-0 flex-col w-[380px] max-w-full h-[600px] bg-background border rounded-2xl shadow-2xl overflow-hidden motion-safe:animate-in motion-safe:slide-in-from-bottom-5 motion-safe:fade-in motion-safe:duration-300 ring-1 ring-black/5 dark:ring-white/10"
+          className="pointer-events-auto flex min-h-0 min-w-0 flex-col w-[380px] max-w-full h-[600px] short-wide:max-h-(--dock-height) bg-background border rounded-2xl shadow-2xl overflow-hidden motion-safe:animate-in motion-safe:slide-in-from-bottom-5 motion-safe:fade-in motion-safe:duration-300 ring-1 ring-black/5 dark:ring-white/10"
         >
           {/* Header */}
           <div className="flex items-center justify-between p-4 bg-primary text-primary-foreground">
@@ -212,9 +212,9 @@ export function KaDaineChatbot() {
                 value={input}
                 maxLength={500}
                 onChange={(e) => setInput(e.target.value)}
-                placeholder="Type your message (max 500 chars)..."
+                placeholder="Message (max 500 chars)"
                 aria-label="Type your question for Ka-Daine"
-                className="flex-1 bg-slate-100 dark:bg-zinc-900 border-transparent focus:bg-white dark:focus:bg-zinc-950 border focus:border-primary/50 text-sm rounded-full pl-4 pr-12 py-3 outline-none transition-all"
+                className="min-w-0 flex-1 bg-slate-100 dark:bg-zinc-900 border-transparent focus:bg-white dark:focus:bg-zinc-950 border focus:border-primary/50 text-sm rounded-full pl-4 pr-12 py-3 outline-none transition-all"
                 disabled={isLoading}
               />
               <button

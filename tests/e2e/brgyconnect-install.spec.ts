@@ -15,6 +15,7 @@ test.describe('BrgyConnect install action with Ka-Daine (install overlap follow-
   for (const variant of [
     { name: 'desktop keyboard', viewport: { width: 1365, height: 900 }, touch: false },
     { name: 'mobile touch', viewport: devices['iPhone 13'].viewport, touch: true },
+    { name: 'short landscape touch', viewport: { width: 667, height: 375 }, touch: true },
   ]) {
     test.describe(variant.name, () => {
       test.use({ viewport: variant.viewport, hasTouch: variant.touch, isMobile: variant.touch })
@@ -40,6 +41,14 @@ test.describe('BrgyConnect install action with Ka-Daine (install overlap follow-
         const chat = page.getByRole('dialog', { name: 'Ka-Daine AI Resident Assistant Chat' })
         await expect(chat).toBeVisible()
         await expectUncovered(install, 'the open chat panel')
+        const composer = chat.getByRole('textbox', { name: 'Type your question for Ka-Daine' })
+        const composerReceivesInput = await composer.evaluate((element) => {
+          const { left, top, height } = element.getBoundingClientRect()
+          return document.elementFromPoint(left + 12, top + height / 2) === element
+        })
+        expect(composerReceivesInput, 'the chat composer is not clipped').toBe(true)
+        const lastSuggestion = chat.getByRole('button', { name: 'Emergency Hotlines', exact: true })
+        await lastSuggestion.click({ trial: true, timeout: 3000 })
         if (variant.touch) {
           await install.tap({ timeout: 3000 })
         } else {

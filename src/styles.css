@@ -1,6 +1,11 @@
 @import 'tailwindcss';
 
 @custom-variant dark (&:is(.dark *));
+@custom-variant short-wide {
+  @media (min-width: 34rem) and (max-height: 30rem) {
+    @slot;
+  }
+}
 
 /* ── Design Tokens ───────────────────────────────────────────────────────── */
 :root {

@@ -79,7 +79,7 @@ export function PWAInstallBanner() {
   }
 
   return (
-    <aside aria-label="PWA install prompt" className="pointer-events-auto w-full max-w-md shrink-0 md:w-md motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200">
+    <aside aria-label="PWA install prompt" className="pointer-events-auto w-full max-w-md shrink-0 md:w-md short-wide:w-1/2 motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200">
       <div className="bg-card text-card-foreground border-2 border-primary/30 rounded-2xl p-4 shadow-2xl backdrop-blur-md bg-card/95 flex flex-col gap-3">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">
