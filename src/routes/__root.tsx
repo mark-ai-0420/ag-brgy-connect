@@ -178,9 +178,11 @@ function RootComponent() {
             <Outlet />
           </main>
           <Footer />
-          <PWAInstallBanner />
           {!shouldSuppressFloating && <EmergencySpeedDial />}
-          {!shouldSuppressFloating && <KaDaineChatbot />}
+          <div className="pointer-events-none fixed inset-x-4 bottom-20 z-50 flex max-h-[calc(100dvh-6rem)] flex-col items-end gap-3 md:left-auto md:right-6 md:bottom-6 md:max-h-[calc(100dvh-4rem)]">
+            <PWAInstallBanner />
+            {!shouldSuppressFloating && <KaDaineChatbot />}
+          </div>
           <SessionTimeoutModal />
         </BarangayScopeProvider>
       </TenantProvider>
