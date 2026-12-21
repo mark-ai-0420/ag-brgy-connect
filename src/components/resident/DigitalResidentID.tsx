@@ -13,13 +13,11 @@ import {
   Check,
   Camera,
   Loader2,
-  WifiOff,
 } from 'lucide-react'
 import { format } from 'date-fns'
 import { toast } from 'sonner'
 import { cn } from '#/lib/utils'
 import { uploadAvatarPhoto } from '#/lib/upload'
-import { supabase } from '#/lib/supabase'
 import { updateResidentAvatar } from '#/server/profile'
 
 export interface ResidentProfile {
@@ -28,16 +26,12 @@ export interface ResidentProfile {
   barangay?: string | null
   purok?: string | null
   avatar_url?: string | null
-  phone?: string | null
-  address?: string | null
   created_at?: string | null
-  email?: string | null
 }
 
 export interface DigitalResidentIDProps {
-  profile?: ResidentProfile | null
+  profile: ResidentProfile
   className?: string
-  onPhotoUpdated?: (newUrl: string) => void
 }
 
 function drawRoundedRectPath(
@@ -65,18 +59,14 @@ function drawRoundedRectPath(
 }
 
 export function DigitalResidentID({
-  profile,
+  profile: effectiveProfile,
   className = '',
-  onPhotoUpdated,
 }: DigitalResidentIDProps) {
   const router = useRouter()
   const [side, setSide] = useState<'front' | 'back'>('front')
   const [isDownloading, setIsDownloading] = useState(false)
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false)
   const [copied, setCopied] = useState(false)
-  const [activeProfile, setActiveProfile] = useState<ResidentProfile | null>(profile?.id ? profile : null)
-  const [isOfflineCopy, setIsOfflineCopy] = useState<boolean>(false)
-  const [avatarUrl, setAvatarUrl] = useState<string | null>(profile?.avatar_url || null)
   const [mountedOrigin, setMountedOrigin] = useState<string>('https://ag-brgy-connect.vercel.app')
   const fileInputRef = useRef<HTMLInputElement>(null)
 
@@ -86,55 +76,7 @@ export function DigitalResidentID({
     }
   }, [])
 
-  // Synchronize profile prop and cache to localStorage
-  useEffect(() => {
-    if (profile && profile.id) {
-      setActiveProfile(profile)
-      setIsOfflineCopy(false)
-      setAvatarUrl(profile.avatar_url || null)
-      try {
-        localStorage.setItem('cached_resident_id_profile', JSON.stringify(profile))
-      } catch (err) {
-        console.warn('Failed to save resident profile to localStorage:', err)
-      }
-    } else {
-      // If profile prop is absent (e.g. offline fallback), attempt retrieval from cache
-      try {
-        const cached = localStorage.getItem('cached_resident_id_profile')
-        if (cached) {
-          const parsed = JSON.parse(cached)
-          if (parsed && parsed.id) {
-            setActiveProfile(parsed)
-            setIsOfflineCopy(true)
-            setAvatarUrl(parsed.avatar_url || null)
-          }
-        }
-      } catch (err) {
-        console.warn('Failed to load cached resident ID profile:', err)
-      }
-    }
-  }, [profile])
-
-  if (!activeProfile) {
-    return (
-      <div className={`p-8 rounded-3xl border border-border/80 bg-card text-center space-y-4 shadow-sm ${className}`}>
-        <div className="p-3.5 rounded-2xl bg-primary/10 text-primary w-14 h-14 flex items-center justify-center mx-auto shadow-inner">
-          <User className="h-7 w-7" />
-        </div>
-        <div className="space-y-1 max-w-md mx-auto">
-          <h3 className="font-bold text-base text-foreground">Digital Resident ID Offline Cache</h3>
-          <p className="text-xs text-muted-foreground leading-relaxed">
-            Walang naka-save na offline resident ID. Mag-log in habang may koneksyon sa internet upang awtomatikong mai-save ang iyong digital ID para sa offline use.
-          </p>
-        </div>
-        <Button asChild size="sm" className="min-h-[38px] px-5 font-bold rounded-xl bg-primary">
-          <Link to="/login">Mag-log In</Link>
-        </Button>
-      </div>
-    )
-  }
-
-  const effectiveProfile = activeProfile
+  const avatarUrl = effectiveProfile.avatar_url
   const isDaine2 = effectiveProfile.barangay === 'daine_2'
   const barangayTitle = isDaine2 ? 'BARANGAY DAINE 2' : 'BARANGAY DAINE 1'
   const barangaySub = isDaine2 ? 'Daine 2, Indang, Cavite' : 'Daine 1, Indang, Cavite'
@@ -160,10 +102,6 @@ export function DigitalResidentID({
   }
 
   const handleTriggerUpload = () => {
-    if (isOfflineCopy) {
-      toast.info('Photo upload is disabled in offline copy mode.')
-      return
-    }
     if (isUploadingPhoto) return
     fileInputRef.current?.click()
   }
@@ -194,27 +132,8 @@ export function DigitalResidentID({
         throw new Error('Failed to upload photo to storage. Please try again.')
       }
 
-      try {
-        await updateResidentAvatar({ data: { avatarUrl: publicUrl, profileId: effectiveProfile.id } })
-      } catch (serverErr) {
-        console.warn('Server function update failed, trying client SDK:', serverErr)
-        const { error: clientErr } = await supabase
-          .from('profiles')
-          .update({ avatar_url: publicUrl })
-          .eq('id', effectiveProfile.id)
-        if (clientErr) throw clientErr
-      }
-
-      const updatedProfile = { ...effectiveProfile, avatar_url: publicUrl }
-      setActiveProfile(updatedProfile)
-      setAvatarUrl(publicUrl)
-      localStorage.setItem('cached_resident_id_profile', JSON.stringify(updatedProfile))
-
-      if (onPhotoUpdated) {
-        onPhotoUpdated(publicUrl)
-      }
-
-      router.invalidate()
+      await updateResidentAvatar({ data: { avatarUrl: publicUrl, profileId: effectiveProfile.id } })
+      await router.invalidate()
       toast.success('Resident ID Photo updated!', { id: toastId })
     } catch (err: any) {
       console.error('Error updating resident photo:', err)
@@ -336,7 +255,7 @@ export function DigitalResidentID({
       ctx.fill()
 
       let photoLoaded = false
-      const currentPhotoUrl = avatarUrl || effectiveProfile.avatar_url
+      const currentPhotoUrl = avatarUrl
 
       if (currentPhotoUrl) {
         try {
@@ -418,10 +337,10 @@ export function DigitalResidentID({
       ctx.beginPath()
       drawRoundedRectPath(ctx, photoX + 15, photoY + photoH - 30, photoW - 30, 24, 6)
       ctx.fill()
-      ctx.fillStyle = isOfflineCopy ? '#F59E0B' : '#38BDF8'
+      ctx.fillStyle = '#38BDF8'
       ctx.font = 'bold 10px system-ui, sans-serif'
       ctx.textAlign = 'center'
-      ctx.fillText(isOfflineCopy ? 'OFFLINE COPY' : 'VERIFIED RESIDENT', photoX + photoW / 2, photoY + photoH - 14)
+      ctx.fillText('VERIFIED RESIDENT', photoX + photoW / 2, photoY + photoH - 14)
 
       // Resident Details
       ctx.textAlign = 'left'
@@ -464,9 +383,9 @@ export function DigitalResidentID({
       ctx.fillStyle = '#94A3B8'
       ctx.font = 'bold 12px system-ui, sans-serif'
       ctx.fillText('STATUS', 470, 420)
-      ctx.fillStyle = isOfflineCopy ? '#F59E0B' : '#10B981'
+      ctx.fillStyle = '#10B981'
       ctx.font = 'bold 15px system-ui, sans-serif'
-      ctx.fillText(isOfflineCopy ? 'OFFLINE CACHED' : 'ACTIVE RESIDENT', 470, 442)
+      ctx.fillText('ACTIVE RESIDENT', 470, 442)
 
       // QR Code Box
       const qrX = width - 260
@@ -557,7 +476,7 @@ export function DigitalResidentID({
         accept="image/jpeg,image/png,image/webp"
         onChange={handleFileChange}
         className="hidden"
-        disabled={isUploadingPhoto || isOfflineCopy}
+        disabled={isUploadingPhoto}
       />
 
       {/* Action Bar */}
@@ -567,14 +486,7 @@ export function DigitalResidentID({
             <ShieldCheck className="h-5 w-5" />
           </div>
           <div>
-            <div className="flex items-center gap-2">
-              <h3 className="text-sm font-bold tracking-tight">Official Digital Resident ID</h3>
-              {isOfflineCopy && (
-                <Badge variant="outline" className="bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/40 text-[11px] font-bold uppercase tracking-wider flex items-center gap-1">
-                  <WifiOff className="h-3 w-3" /> Offline Copy
-                </Badge>
-              )}
-            </div>
+            <h3 className="text-sm font-bold tracking-tight">Official Digital Resident ID</h3>
             <p className="text-xs text-muted-foreground">Certified Digital Credential • {barangayTitle}</p>
           </div>
         </div>
@@ -662,9 +574,9 @@ export function DigitalResidentID({
                     }}
                     className={cn(
                       'h-32 w-28 sm:h-36 sm:w-30 rounded-2xl bg-slate-900 border-2 border-amber-400/90 overflow-hidden shadow-lg flex items-center justify-center relative cursor-pointer transition-all duration-200 hover:border-amber-300 hover:scale-[1.02] focus:outline-none focus:ring-2 focus:ring-amber-400',
-                      (isUploadingPhoto || isOfflineCopy) && 'opacity-80'
+                      isUploadingPhoto && 'opacity-80'
                     )}
-                    title={isOfflineCopy ? 'Offline Copy Mode' : 'Click to change or upload 2x2 Photo'}
+                    title="Click to change or upload 2x2 Photo"
                   >
                     {avatarUrl ? (
                       <img
@@ -680,58 +592,48 @@ export function DigitalResidentID({
                     )}
 
                     {/* Camera Hover / Focus Overlay */}
-                    {!isOfflineCopy && (
-                      <div
-                        className={cn(
-                          'absolute inset-0 bg-[#071C44]/85 backdrop-blur-[1px] flex flex-col items-center justify-center p-2 text-center transition-all duration-200',
-                          isUploadingPhoto
-                            ? 'opacity-100'
-                            : 'opacity-0 group-hover/photo:opacity-100 group-focus/photo:opacity-100'
-                        )}
-                      >
-                        {isUploadingPhoto ? (
-                          <div className="flex flex-col items-center gap-1 text-white">
-                            <Loader2 className="h-6 w-6 animate-spin text-amber-400" />
-                            <span className="text-[11px] font-bold tracking-wider uppercase text-amber-300">
-                              Uploading...
-                            </span>
+                    <div
+                      className={cn(
+                        'absolute inset-0 bg-[#071C44]/85 backdrop-blur-[1px] flex flex-col items-center justify-center p-2 text-center transition-all duration-200',
+                        isUploadingPhoto
+                          ? 'opacity-100'
+                          : 'opacity-0 group-hover/photo:opacity-100 group-focus/photo:opacity-100'
+                      )}
+                    >
+                      {isUploadingPhoto ? (
+                        <div className="flex flex-col items-center gap-1 text-white">
+                          <Loader2 className="h-6 w-6 animate-spin text-amber-400" />
+                          <span className="text-[11px] font-bold tracking-wider uppercase text-amber-300">
+                            Uploading...
+                          </span>
+                        </div>
+                      ) : (
+                        <div className="flex flex-col items-center gap-1 text-white">
+                          <div className="p-1.5 rounded-full bg-amber-400 text-amber-950 shadow-md">
+                            <Camera className="h-4 w-4 text-amber-950" />
                           </div>
-                        ) : (
-                          <div className="flex flex-col items-center gap-1 text-white">
-                            <div className="p-1.5 rounded-full bg-amber-400 text-amber-950 shadow-md">
-                              <Camera className="h-4 w-4 text-amber-950" />
-                            </div>
-                            <span className="text-[11px] font-black tracking-wider uppercase text-amber-300 leading-tight">
-                              {avatarUrl ? 'Change Photo' : 'Upload 2x2'}
-                            </span>
-                            <span className="text-xs text-slate-300 font-medium">JPEG, PNG, WebP</span>
-                          </div>
-                        )}
-                      </div>
-                    )}
+                          <span className="text-[11px] font-black tracking-wider uppercase text-amber-300 leading-tight">
+                            {avatarUrl ? 'Change Photo' : 'Upload 2x2'}
+                          </span>
+                          <span className="text-xs text-slate-300 font-medium">JPEG, PNG, WebP</span>
+                        </div>
+                      )}
+                    </div>
                   </div>
 
-                  {isOfflineCopy ? (
-                    <Badge className="mt-1.5 bg-amber-600 hover:bg-amber-600 text-white text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 border border-amber-400/40 shadow-xs">
-                      <WifiOff className="h-2.5 w-2.5 mr-1 inline" /> Offline Copy
-                    </Badge>
-                  ) : (
-                    <Badge className="mt-1.5 bg-emerald-600 hover:bg-emerald-600 text-white text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 border border-emerald-400/40 shadow-xs">
-                      <CheckCircle2 className="h-2.5 w-2.5 mr-1 inline" /> Verified
-                    </Badge>
-                  )}
+                  <Badge className="mt-1.5 bg-emerald-600 hover:bg-emerald-600 text-white text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 border border-emerald-400/40 shadow-xs">
+                    <CheckCircle2 className="h-2.5 w-2.5 mr-1 inline" /> Verified
+                  </Badge>
 
-                  {!isOfflineCopy && (
-                    <button
-                      type="button"
-                      onClick={handleTriggerUpload}
-                      disabled={isUploadingPhoto}
-                      className="mt-1 inline-flex items-center gap-1 text-[11px] font-bold text-amber-300 hover:text-amber-200 transition-colors cursor-pointer hover:underline"
-                    >
-                      <Camera className="h-3 w-3" />
-                      {avatarUrl ? 'Change Photo' : 'Upload 2x2 Photo'}
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={handleTriggerUpload}
+                    disabled={isUploadingPhoto}
+                    className="mt-1 inline-flex items-center gap-1 text-[11px] font-bold text-amber-300 hover:text-amber-200 transition-colors cursor-pointer hover:underline"
+                  >
+                    <Camera className="h-3 w-3" />
+                    {avatarUrl ? 'Change Photo' : 'Upload 2x2 Photo'}
+                  </button>
                 </div>
 
                 {/* Resident Details */}
@@ -769,9 +671,7 @@ export function DigitalResidentID({
 
                     <div>
                       <p className="text-[11px] uppercase font-bold tracking-wider text-slate-300">Status</p>
-                      <p className={`text-xs font-bold ${isOfflineCopy ? 'text-amber-300' : 'text-emerald-400'}`}>
-                        {isOfflineCopy ? 'Offline Cached' : 'Active Resident'}
-                      </p>
+                      <p className="text-xs font-bold text-emerald-400">Active Resident</p>
                     </div>
                   </div>
                 </div>
