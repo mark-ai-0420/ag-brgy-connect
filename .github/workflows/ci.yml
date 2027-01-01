@@ -14,13 +14,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: pnpm
+      # pnpm/action-setup@v4 fails here with "onlyBuiltDependencies?.sort is not a function"
+      # while reading this repo's pnpm-workspace.yaml, so install pnpm with npm instead.
+      - run: npm install -g pnpm@10.34.10
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec tsc --noEmit
       - run: pnpm build
