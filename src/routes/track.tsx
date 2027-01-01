@@ -26,7 +26,7 @@ import {
   Zap,
   CheckCircle,
 } from 'lucide-react'
-import { format, parseISO } from 'date-fns'
+import { formatManilaDate, formatManilaShortDateTime } from '#/lib/manila-time'
 import { toast } from 'sonner'
 import { z } from 'zod'
 
@@ -81,8 +81,7 @@ export const Route = createFileRoute('/track')({
 function formatDateTime(timestamp?: string | null) {
   if (!timestamp) return null
   try {
-    const date = typeof timestamp === 'string' ? parseISO(timestamp) : new Date(timestamp)
-    return format(date, 'MMM d, yyyy • h:mm a')
+    return formatManilaShortDateTime(timestamp)
   } catch {
     return timestamp
   }
@@ -91,8 +90,7 @@ function formatDateTime(timestamp?: string | null) {
 function formatDate(timestamp?: string | null) {
   if (!timestamp) return null
   try {
-    const date = typeof timestamp === 'string' ? parseISO(timestamp) : new Date(timestamp)
-    return format(date, 'MMMM d, yyyy')
+    return formatManilaDate(timestamp)
   } catch {
     return timestamp
   }

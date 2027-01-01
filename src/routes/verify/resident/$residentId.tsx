@@ -4,7 +4,7 @@ import { createSupabaseServerClient } from '#/lib/supabase.server'
 import { Card, CardContent } from '#/components/ui/card'
 import { Badge } from '#/components/ui/badge'
 import { ShieldCheck, AlertTriangle, Calendar, User, MapPin, CheckCircle2, Home, Building2, Shield } from 'lucide-react'
-import { format } from 'date-fns'
+import { formatManilaDate, formatManilaYear } from '#/lib/manila-time'
 
 const getResidentVerificationData = createServerFn({ method: 'GET' })
   .validator((data: { residentId: string }) => data)
@@ -74,11 +74,11 @@ function VerifyResidentRoute() {
   const resident = Route.useLoaderData()
 
   const issueYear = resident?.created_at
-    ? format(new Date(resident.created_at), 'yyyy')
+    ? formatManilaYear(resident.created_at)
     : '2026'
 
   const issueDateFull = resident?.created_at
-    ? format(new Date(resident.created_at), 'MMMM d, yyyy')
+    ? formatManilaDate(resident.created_at)
     : 'Official Registry'
 
   const barangayLabel = resident?.barangay === 'daine_2'

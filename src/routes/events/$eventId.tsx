@@ -2,7 +2,7 @@ import { createFileRoute, Link } from '@tanstack/react-router'
 import { Button } from '#/components/ui/button'
 import { Card, CardContent } from '#/components/ui/card'
 import { ArrowLeft, Calendar, MapPin, Clock, Users, CalendarPlus, Download, ExternalLink } from 'lucide-react'
-import { format, parseISO } from 'date-fns'
+import { formatManilaFullDate, formatManilaTime } from '#/lib/manila-time'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '#/components/ui/dropdown-menu'
 import { toast } from 'sonner'
 import { z } from 'zod'
@@ -103,8 +103,8 @@ function EventDetail() {
   }
 
   const category = event.category || event.type || 'Other'
-  const dateObj = event.starts_at ? new Date(event.starts_at) : new Date()
-  const formattedTime = dateObj.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+  const dateObj = event.starts_at || new Date()
+  const formattedTime = formatManilaTime(dateObj)
   const catStyle = CATEGORY_STYLES[category] ?? { dot: 'bg-muted', badge: 'bg-muted text-muted-foreground' }
   const mapSrc = `https://www.openstreetmap.org/export/embed.html?bbox=${BRGY_DAINE_LON - 0.005}%2C${BRGY_DAINE_LAT - 0.004}%2C${BRGY_DAINE_LON + 0.005}%2C${BRGY_DAINE_LAT + 0.004}&layer=mapnik&marker=${BRGY_DAINE_LAT}%2C${BRGY_DAINE_LON}`
 
@@ -207,7 +207,7 @@ function EventDetail() {
                 </div>
                 <div>
                   <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-0.5">Date</div>
-                  <div className="font-semibold">{format(dateObj, 'EEEE, MMMM d, yyyy')}</div>
+                  <div className="font-semibold">{formatManilaFullDate(dateObj)}</div>
                 </div>
               </div>
 

@@ -1,3 +1,4 @@
+import { getManilaClockParts } from '#/lib/manila-time'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import { createSupabaseServerClient } from '#/lib/supabase.server'
@@ -182,8 +183,8 @@ export function computeOpenStatus(hours?: string | null): OpenStatusResult {
     const startTotal = startHour * 60 + startMin
     const endTotal = endHour * 60 + endMin
 
-    const now = new Date()
-    const currentMinutes = now.getHours() * 60 + now.getMinutes()
+    const { hour, minute } = getManilaClockParts()
+    const currentMinutes = hour * 60 + minute
 
     let isOpen = false
     if (startTotal <= endTotal) {

@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { Button } from '#/components/ui/button'
 import { ArrowLeft, CalendarDays, User, Pin, Megaphone } from 'lucide-react'
-import { format, parseISO } from 'date-fns'
+import { formatManilaDate } from '#/lib/manila-time'
 import { z } from 'zod'
 
 import { createServerFn } from '@tanstack/react-start'
@@ -95,7 +95,7 @@ function AnnouncementDetail() {
         <div className="flex flex-wrap items-center gap-4 text-sm text-muted-foreground pb-6 border-b">
           <span className="flex items-center gap-1.5">
             <CalendarDays className="h-4 w-4 text-primary" />
-            {format(parseISO(item.created_at), 'MMMM d, yyyy')}
+            {formatManilaDate(item.created_at)}
           </span>
           <span className="flex items-center gap-1.5">
             <User className="h-4 w-4 text-primary" />

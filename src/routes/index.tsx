@@ -2,7 +2,12 @@ import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import { createSupabaseServerClient } from '#/lib/supabase.server'
 import { useBarangayScope } from '#/hooks/useBarangayScope'
-import { format, parseISO } from 'date-fns'
+import {
+  formatManilaDate,
+  formatManilaDay,
+  formatManilaMonthShort,
+  formatManilaTime,
+} from '#/lib/manila-time'
 import { useState, useMemo, type ReactNode, type FormEvent } from 'react'
 import {
   Calendar,
@@ -600,7 +605,7 @@ function Home() {
 
                         <CardHeader className="p-4 pb-1">
                           <span className="text-xs font-medium text-muted-foreground">
-                            {format(parseISO(item.created_at), 'MMMM d, yyyy')}
+                            {formatManilaDate(item.created_at)}
                           </span>
                           <CardTitle className="text-sm sm:text-base font-bold line-clamp-1 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
                             {item.title}
@@ -649,7 +654,7 @@ function Home() {
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-4">
                     {filteredEvents.slice(0, 2).map((event: any) => {
-                      const dateObj = event.starts_at ? new Date(event.starts_at) : new Date()
+                      const dateObj = event.starts_at || new Date()
                       return (
                         <Card
                           key={event.id}
@@ -675,8 +680,8 @@ function Home() {
 
                             {/* Floating Date Badge */}
                             <div className="absolute bottom-2.5 left-2.5 bg-card/95 backdrop-blur-md rounded-xl px-2.5 py-1 shadow-md border border-border text-center pointer-events-none">
-                              <span className="block text-xs font-bold uppercase text-primary tracking-wider leading-none">{format(dateObj, 'MMM')}</span>
-                              <span className="block text-base font-black text-foreground leading-none mt-0.5">{format(dateObj, 'd')}</span>
+                              <span className="block text-xs font-bold uppercase text-primary tracking-wider leading-none">{formatManilaMonthShort(dateObj)}</span>
+                              <span className="block text-base font-black text-foreground leading-none mt-0.5">{formatManilaDay(dateObj)}</span>
                             </div>
 
                             <div className="absolute top-2.5 right-2.5">
@@ -694,7 +699,7 @@ function Home() {
                           <CardContent className="p-4 pt-1 space-y-1 text-xs text-muted-foreground flex-1">
                             <div className="flex items-center gap-1.5 font-medium">
                               <Clock className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-                              <span>{format(dateObj, 'h:mm a')}</span>
+                              <span>{formatManilaTime(dateObj)}</span>
                             </div>
                             {event.location && (
                               <div className="flex items-start gap-1.5 font-medium">
