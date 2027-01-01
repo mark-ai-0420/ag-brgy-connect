@@ -507,7 +507,7 @@ function EmergencyRoute() {
       </section>
 
       {/* Categorized Hotlines Section */}
-      <main
+      <div
         id={scope}
         role="tabpanel"
         className="container mx-auto max-w-6xl py-6 px-4"
@@ -700,7 +700,7 @@ function EmergencyRoute() {
             Emergency contact numbers are verified in coordination with the <strong>Barangay Councils of Daine 1 & Daine 2</strong> and the <strong>Municipality of Indang, Cavite</strong>. In any life-threatening situation, dial <strong>911</strong> immediately.
           </p>
         </div>
-      </main>
+      </div>
     </div>
   )
 }

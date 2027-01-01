@@ -64,7 +64,7 @@ function UpdatePassword() {
   }
 
   return (
-    <main className="flex min-h-[100dvh] w-full items-center justify-center px-4 py-8">
+    <div className="flex min-h-[100dvh] w-full items-center justify-center px-4 py-8">
       <div className="w-full max-w-md space-y-6 bg-card p-8 rounded-xl border shadow-sm">
         <div className="space-y-2 text-center">
           <img src="/logo.jpg" alt="BrgyConnect" className="h-14 w-14 rounded-full object-cover mx-auto ring-2 ring-primary/20" />
@@ -138,6 +138,6 @@ function UpdatePassword() {
           </form>
         </Form>
       </div>
-    </main>
+    </div>
   )
 }

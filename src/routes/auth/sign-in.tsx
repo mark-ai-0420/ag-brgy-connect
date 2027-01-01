@@ -117,7 +117,7 @@ function SignIn() {
   }
 
   return (
-    <main className="min-h-[100dvh] w-full flex flex-col justify-center items-center relative px-4 py-12 bg-background overflow-x-hidden">
+    <div className="min-h-[100dvh] w-full flex flex-col justify-center items-center relative px-4 py-12 bg-background overflow-x-hidden">
       {/* Navigation link back to home */}
       <div className="w-full max-w-md mb-4 flex items-center justify-between">
         <Link
@@ -273,6 +273,6 @@ function SignIn() {
           </div>
         </div>
       </div>
-    </main>
+    </div>
   )
 }

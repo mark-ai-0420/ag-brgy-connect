@@ -54,7 +54,7 @@ function ResetPassword() {
   }
 
   return (
-    <main className="flex min-h-[100dvh] w-full items-center justify-center px-4 py-8">
+    <div className="flex min-h-[100dvh] w-full items-center justify-center px-4 py-8">
       <div className="w-full max-w-md space-y-6 bg-card p-8 rounded-xl border shadow-sm">
         <div className="space-y-2 text-center">
           <h1 className="text-3xl font-bold">Reset Password</h1>
@@ -97,6 +97,6 @@ function ResetPassword() {
           </p>
         </div>
       </div>
-    </main>
+    </div>
   )
 }

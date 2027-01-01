@@ -200,7 +200,7 @@ function SignUp() {
   }
 
   return (
-    <main className="min-h-[100dvh] w-full flex flex-col justify-center items-center relative px-3 sm:px-4 py-10 bg-background overflow-x-hidden">
+    <div className="min-h-[100dvh] w-full flex flex-col justify-center items-center relative px-3 sm:px-4 py-10 bg-background overflow-x-hidden">
       {/* Back button */}
       <div className="w-full max-w-lg mb-4 flex items-center justify-between">
         <Link
@@ -311,7 +311,7 @@ function SignUp() {
                       type="button"
                       onClick={handleLocateMe}
                       disabled={isLocating}
-                      className="inline-flex items-center gap-1.5 text-[11px] font-bold text-sky-600 dark:text-sky-400 hover:text-sky-700 dark:hover:text-sky-300 transition-colors cursor-pointer disabled:opacity-50"
+                      className="inline-flex items-center gap-1.5 text-[11px] font-bold text-sky-800 dark:text-sky-300 hover:text-sky-700 dark:hover:text-sky-300 transition-colors cursor-pointer disabled:opacity-50"
                       title="Auto-detect nearest barangay using device GPS"
                     >
                       {isLocating ? (
@@ -541,6 +541,6 @@ function SignUp() {
           </div>
         </div>
       </div>
-    </main>
+    </div>
   )
 }
