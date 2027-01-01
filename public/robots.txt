@@ -19,4 +19,4 @@ Disallow: /admin/*
 Disallow: /settings/
 Disallow: /api/
 
-Sitemap: https://brgy-connect.local/sitemap.xml
+Sitemap: https://ag-brgy-connect.vercel.app/sitemap.xml

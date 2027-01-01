@@ -145,7 +145,7 @@ export function computeOpenStatus(hours?: string | null): OpenStatusResult {
     return {
       label: 'Open 24/7',
       badgeClass:
-        'bg-emerald-600 text-white dark:bg-emerald-900/90 dark:text-emerald-100 border-emerald-400/50 shadow-xs',
+        'bg-emerald-800 text-white dark:bg-emerald-900/90 dark:text-emerald-100 border-emerald-400/50 shadow-xs',
     }
   }
 
@@ -198,7 +198,7 @@ export function computeOpenStatus(hours?: string | null): OpenStatusResult {
       return {
         label: 'Open Now',
         badgeClass:
-          'bg-emerald-600 text-white dark:bg-emerald-900/90 dark:text-emerald-100 border-emerald-400/50 shadow-xs',
+          'bg-emerald-800 text-white dark:bg-emerald-900/90 dark:text-emerald-100 border-emerald-400/50 shadow-xs',
       }
     } else {
       return {

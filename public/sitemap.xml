@@ -1,79 +1,79 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
-    <loc>https://brgy-connect.local/</loc>
+    <loc>https://ag-brgy-connect.vercel.app/</loc>
     <lastmod>2026-08-27</lastmod>
     <changefreq>daily</changefreq>
     <priority>1.0</priority>
   </url>
   <url>
-    <loc>https://brgy-connect.local/emergency</loc>
+    <loc>https://ag-brgy-connect.vercel.app/emergency</loc>
     <lastmod>2026-08-27</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.9</priority>
   </url>
   <url>
-    <loc>https://brgy-connect.local/directory</loc>
+    <loc>https://ag-brgy-connect.vercel.app/directory</loc>
     <lastmod>2026-08-27</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://brgy-connect.local/documents</loc>
+    <loc>https://ag-brgy-connect.vercel.app/documents</loc>
     <lastmod>2026-08-27</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://brgy-connect.local/track</loc>
+    <loc>https://ag-brgy-connect.vercel.app/track</loc>
     <lastmod>2026-08-27</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://brgy-connect.local/announcements</loc>
+    <loc>https://ag-brgy-connect.vercel.app/announcements</loc>
     <lastmod>2026-08-27</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://brgy-connect.local/events</loc>
+    <loc>https://ag-brgy-connect.vercel.app/events</loc>
     <lastmod>2026-08-27</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.7</priority>
   </url>
   <url>
-    <loc>https://brgy-connect.local/officials</loc>
+    <loc>https://ag-brgy-connect.vercel.app/officials</loc>
     <lastmod>2026-08-27</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
   <url>
-    <loc>https://brgy-connect.local/map</loc>
+    <loc>https://ag-brgy-connect.vercel.app/map</loc>
     <lastmod>2026-08-27</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
   <url>
-    <loc>https://brgy-connect.local/auth/sign-in</loc>
+    <loc>https://ag-brgy-connect.vercel.app/auth/sign-in</loc>
     <lastmod>2026-08-27</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.5</priority>
   </url>
   <url>
-    <loc>https://brgy-connect.local/auth/sign-up</loc>
+    <loc>https://ag-brgy-connect.vercel.app/auth/sign-up</loc>
     <lastmod>2026-08-27</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.5</priority>
   </url>
   <url>
-    <loc>https://brgy-connect.local/privacy</loc>
+    <loc>https://ag-brgy-connect.vercel.app/privacy</loc>
     <lastmod>2026-08-27</lastmod>
     <changefreq>yearly</changefreq>
     <priority>0.3</priority>
   </url>
   <url>
-    <loc>https://brgy-connect.local/terms</loc>
+    <loc>https://ag-brgy-connect.vercel.app/terms</loc>
     <lastmod>2026-08-27</lastmod>
     <changefreq>yearly</changefreq>
     <priority>0.3</priority>

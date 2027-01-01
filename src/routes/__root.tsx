@@ -41,6 +41,11 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
     const description = demo ? 'OneIndang municipal exercise for Indang, Cavite. No live intake or dispatch.' :
       'BrgyConnect: Official digital portal of Barangay Daine, Indang, Cavite for community services, document requests, announcements, and local business directory.'
     const icon = demo ? '/oneindang-icon.svg' : '/logo.jpg'
+    const siteOrigin = 'https://ag-brgy-connect.vercel.app'
+    const rawPath = matches.at(-1)?.pathname || '/'
+    const pathname = rawPath.length > 1 && rawPath.endsWith('/') ? rawPath.slice(0, -1) : rawPath
+    const canonical = siteOrigin + (pathname === '/' ? '/' : pathname)
+    const socialImage = demo ? siteOrigin + '/oneindang-icon.svg' : siteOrigin + '/og-image.png'
     return {
       meta: [
         {
@@ -91,7 +96,19 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
         },
         {
           property: 'og:image',
-          content: icon,
+          content: socialImage,
+        },
+        {
+          property: 'og:image:width',
+          content: demo ? '256' : '1200',
+        },
+        {
+          property: 'og:image:height',
+          content: demo ? '256' : '630',
+        },
+        {
+          property: 'og:url',
+          content: canonical,
         },
         {
           name: 'twitter:card',
@@ -99,11 +116,15 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
         },
         {
           name: 'twitter:image',
-          content: icon,
+          content: socialImage,
         },
         ...(demo ? [{ name: 'robots', content: 'noindex, nofollow' }] : []),
       ],
       links: [
+        ...(!demo ? [{
+          rel: 'canonical',
+          href: canonical,
+        }] : []),
         ...(!demo ? [{
           rel: 'preconnect',
           href: 'https://fonts.googleapis.com',
