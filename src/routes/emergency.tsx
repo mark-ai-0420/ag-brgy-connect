@@ -397,7 +397,6 @@ function EmergencyRoute() {
                   <a
                     key={card.number}
                     href={telUri}
-                    aria-label={`${card.title} - Call ${card.number}`}
                     className={`group relative flex flex-col justify-between p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-slate-900 border ${card.cardBorder} shadow-sm hover:shadow-md hover:-translate-y-0.5 active:translate-y-0.5 transition-all duration-200 min-h-[52px] md:min-h-[140px] btn-tactile text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-white focus:ring-offset-2 focus:ring-offset-red-700`}
                   >
                     <div className="flex items-start justify-between gap-1.5 mb-2.5">

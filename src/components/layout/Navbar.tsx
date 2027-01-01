@@ -166,7 +166,7 @@ export function NavBar() {
         <div className="flex justify-between items-center h-16 gap-2 sm:gap-4">
           
           {/* Left: Brand Logo */}
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0 sm:shrink-0">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 md:shrink-0">
             <Link to="/" className="flex items-center min-w-0 max-w-full gap-2 sm:gap-2.5 min-h-[44px] py-1 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-white/50 group">
               <img
                 src="/logo.jpg"
@@ -176,8 +176,8 @@ export function NavBar() {
                 className={`h-9 w-9 shrink-0 rounded-full object-cover ring-2 ring-white/40 shadow-sm group-hover:scale-105 transition-transform ${user ? 'max-[380px]:hidden' : ''}`}
               />
               <div className="flex min-w-0 flex-col">
-                <span className="max-sm:truncate font-extrabold text-base max-[360px]:text-sm leading-tight tracking-tight text-white">BrgyConnect</span>
-                <span className="max-sm:truncate text-xs text-white/80 font-medium leading-none tracking-wide">Barangay Daine &bull; Indang, Cavite</span>
+                <span className="max-md:truncate font-extrabold text-base max-[360px]:text-sm leading-tight tracking-tight text-white">BrgyConnect</span>
+                <span className="max-md:truncate text-xs text-white/80 font-medium leading-none tracking-wide">Barangay Daine &bull; Indang, Cavite</span>
               </div>
             </Link>
           </div>
@@ -539,7 +539,7 @@ export function NavBar() {
               type="button"
               onClick={() => setSearchOpen(true)}
               className="hidden sm:inline-flex items-center gap-2 min-h-[44px] px-3 py-2 rounded-xl text-sm font-medium text-white bg-white/10 hover:bg-white/20 active:bg-white/25 border border-white/20 shadow-sm transition-all btn-tactile backdrop-blur-md cursor-pointer"
-              aria-label="Search portal (Command K)"
+              aria-label="Search ⌘K"
               title="Search (⌘K)"
             >
               <Search className="h-4 w-4 text-white/90" />

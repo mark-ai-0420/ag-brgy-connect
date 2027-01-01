@@ -26,7 +26,7 @@ const DOCUMENTS = [
     ],
     processingTime: '1–2 Working Days',
     fee: '₱50.00',
-    feeColor: 'text-[#CE1126]',
+    feeColor: 'text-[#CE1126] dark:text-red-200',
   },
   {
     title: 'Certificate of Indigency',
@@ -47,7 +47,7 @@ const DOCUMENTS = [
     requirements: ['Valid ID with address', 'Utility bill or lease contract'],
     processingTime: 'Same Day',
     fee: '₱30.00',
-    feeColor: 'text-[#CE1126]',
+    feeColor: 'text-[#CE1126] dark:text-red-200',
   },
   {
     title: 'Business Clearance',
@@ -85,9 +85,9 @@ function DocumentsRoute() {
         <div className="flex items-start gap-3">
           <AlertCircle className="h-5 w-5 text-primary mt-0.5 shrink-0" />
           <div>
-            <h3 className="font-semibold text-foreground">
+            <h2 className="font-semibold text-foreground">
               Online Request & Tracking Available
-            </h3>
+            </h2>
             <p className="text-sm text-muted-foreground mt-0.5">
               Submit your document request online and track its issuance status in real-time with your reference code.
             </p>
@@ -121,9 +121,9 @@ function DocumentsRoute() {
             <CardContent className="flex-1 space-y-4">
               {/* Requirements */}
               <div>
-                <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">
                   Requirements
-                </h4>
+                </h3>
                 <ul className="space-y-1.5">
                   {doc.requirements.map((req, rIdx) => (
                     <li
