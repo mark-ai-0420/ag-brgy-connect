@@ -81,7 +81,7 @@ function TermsOfService() {
             <li>Filing <strong>malicious, false, or vexatious blotter reports</strong> intended to harass other residents.</li>
             <li>Attempting to hack, disrupt, or compromise the security and functionality of the BrgyConnect portal.</li>
           </ul>
-          <p className="mt-2 text-destructive font-medium">
+          <p className="mt-2 text-destructive dark:text-red-200 font-medium">
             Violation of these terms may result in the suspension or permanent termination of your account and may subject you to criminal or civil liability under Philippine laws, including the Cybercrime Prevention Act of 2012 (RA 10175).
           </p>
         </section>

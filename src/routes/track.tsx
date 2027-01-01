@@ -534,7 +534,7 @@ function TrackDocumentRoute() {
       </header>
 
       {/* ── Main Content Section ─────────────────────────────────────────────────── */}
-      <main className="container mx-auto max-w-4xl px-4 sm:px-6 pt-8">
+      <div className="container mx-auto max-w-4xl px-4 sm:px-6 pt-8">
         
         {/* Loading Skeleton */}
         {isLoading && (
@@ -1185,7 +1185,7 @@ function TrackDocumentRoute() {
           </section>
         )}
 
-      </main>
+      </div>
     </div>
   )
 }
