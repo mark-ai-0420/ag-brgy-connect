@@ -46,6 +46,8 @@ const config = defineConfig({
         '/**': {
           headers: {
             'X-Content-Type-Options': 'nosniff',
+            'Cross-Origin-Opener-Policy': 'same-origin',
+            'X-DNS-Prefetch-Control': 'off',
             'X-Frame-Options': 'DENY',
             'X-XSS-Protection': '1; mode=block',
             'Referrer-Policy': 'strict-origin-when-cross-origin',
