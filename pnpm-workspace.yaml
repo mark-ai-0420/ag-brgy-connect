@@ -16,3 +16,6 @@ overrides:
   protobufjs: '>=7.6.6 <8'
   zod: '>=4.6.6 <5'
   semver: '>=6.3.2 <7'
+  launch-editor: '>=2.14.2 <3'
+  shell-quote: '>=1.11.0 <2'
+  postcss-selector-parser: '>=6.1.6 <7'
