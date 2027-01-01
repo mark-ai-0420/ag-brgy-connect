@@ -219,7 +219,18 @@ GRANT EXECUTE ON FUNCTION public.get_verified_resident(TEXT) TO anon, authentica
 
 -- 3. Avatars: stop anonymous listing. The bucket stays public, so existing
 --    public avatar URLs keep working; only the object listing API needs SELECT.
+--    Signed-in owners keep SELECT on their own avatar objects, because
+--    uploadAvatarPhoto (src/lib/upload.ts) uploads with upsert: true, and an
+--    upsert needs SELECT on the target row. Other users and anon cannot list.
 DROP POLICY IF EXISTS "Public read access for avatars" ON storage.objects;
+DROP POLICY IF EXISTS "Owners can read own avatars" ON storage.objects;
+CREATE POLICY "Owners can read own avatars"
+ON storage.objects FOR SELECT
+TO authenticated
+USING (
+  bucket_id = 'avatars'
+  AND owner = (SELECT auth.uid())
+);
 
 -- 4. Businesses: owners cannot approve their own listing or change ownership.
 CREATE OR REPLACE FUNCTION public.guard_business_owner_updates()
