@@ -1,26 +1,17 @@
 -- Live RLS review hardening (2027-01-01). NOT applied to the database by this PR.
 --
--- Findings on the live project (read-only catalog review):
--- 1. public.get_verified_document(text) matches control numbers with ILIKE, so a
---    caller can pass LIKE wildcards (for example '%') and receive a document row
---    without knowing its code. It also returns purpose, notes and resident_name
---    to anonymous callers. The public verification page already renders
---    "Not shown on public verification" when resident_name is empty.
--- 2. public.get_verified_resident(text) accepts a 6-character prefix of the
---    resident id, while the printed resident code uses 8 characters.
--- 3. The avatars bucket is public and has a broad SELECT policy for role public,
---    which lets anonymous clients list every object. Avatar file names contain
---    the resident's profile id (avatar-<user id>-<timestamp>), and that id is
---    accepted by get_verified_resident, which returns full_name and purok.
--- 4. "Owners can update own business" only checks owner_id, so an owner can set
---    status to 'approved' (self-approval), change owner_id, or edit notes.
+-- This migration tightens the following:
+-- 1. Document verification: require exact verification codes and limit public results.
+-- 2. Resident verification: require exact verification codes.
+-- 3. Avatars: restrict avatar object listing to owners.
+-- 4. Businesses: restrict owner changes to business status and protected fields.
 --
 -- This file is written for the live schema. If the later routing migrations have
 -- already replaced get_verified_document with the version that returns
 -- issuer_verified, that function is left unchanged because it already uses exact
 -- matching and returns NULL for purpose, notes and resident_name.
 
--- 1. Document verification: exact match only, no personal fields.
+-- 1. Document verification: require exact verification codes and limit public results.
 DO $$
 DECLARE
   returns_issuer_flag boolean;
@@ -217,7 +208,7 @@ $$;
 REVOKE ALL ON FUNCTION public.get_verified_resident(TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.get_verified_resident(TEXT) TO anon, authenticated, service_role;
 
--- 3. Avatars: stop anonymous listing. The bucket stays public, so existing
+-- 3. Avatars: restrict avatar object listing to owners. The bucket stays public, so existing
 --    public avatar URLs keep working; only the object listing API needs SELECT.
 --    Signed-in owners keep SELECT on their own avatar objects, because
 --    uploadAvatarPhoto (src/lib/upload.ts) uploads with upsert: true, and an
@@ -232,7 +223,7 @@ USING (
   AND owner = (SELECT auth.uid())
 );
 
--- 4. Businesses: owners cannot approve their own listing or change ownership.
+-- 4. Businesses: restrict owner changes to business status.
 CREATE OR REPLACE FUNCTION public.guard_business_owner_updates()
 RETURNS trigger
 LANGUAGE plpgsql
