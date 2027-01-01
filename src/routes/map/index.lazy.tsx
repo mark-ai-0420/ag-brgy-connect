@@ -44,7 +44,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '#/com
 import { Button } from '#/components/ui/button'
 import { Badge } from '#/components/ui/badge'
 import { Input } from '#/components/ui/input'
-import { Tabs, TabsList, TabsTrigger } from '#/components/ui/tabs'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '#/components/ui/tabs'
 import { useBarangayScope, type BarangayScope } from '#/hooks/useBarangayScope'
 import { useTenant } from '#/lib/tenant/TenantContext'
 import { useNetworkStatus } from '#/hooks/useNetworkStatus'
@@ -1146,7 +1146,7 @@ function MapRouteComponent() {
       const icon = createSpotMarkerIcon(L, spot, isSelected)
       const popupContent = createSpotPopupHtml(spot)
 
-      const marker = L.marker([spot.lat, spot.lng], { icon })
+      const marker = L.marker([spot.lat, spot.lng], { icon, title: spot.name, alt: spot.name, keyboard: true })
         .addTo(layer)
         .bindPopup(popupContent)
 
@@ -1605,6 +1605,8 @@ function MapRouteComponent() {
               <span>Spot List ({filteredSpots.length})</span>
             </TabsTrigger>
           </TabsList>
+          <TabsContent value="map" className="sr-only" />
+          <TabsContent value="list" className="sr-only" />
         </Tabs>
       </div>
 

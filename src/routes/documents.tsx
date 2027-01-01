@@ -38,7 +38,7 @@ const DOCUMENTS = [
     ],
     processingTime: 'Same Day',
     fee: 'Free',
-    feeColor: 'text-emerald-600',
+    feeColor: 'text-emerald-800',
   },
   {
     title: 'Certificate of Residency',
@@ -60,7 +60,7 @@ const DOCUMENTS = [
     ],
     processingTime: '2–3 Working Days',
     fee: 'Varies',
-    feeColor: 'text-amber-600',
+    feeColor: 'text-amber-800',
   },
 ]
 
