@@ -434,7 +434,7 @@ export function NavBar() {
           </div>
 
           {/* Right Controls: Compact Scope Filter + Quick Search + Actions */}
-          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-2 max-sm:shrink-0">
             
             {/* Compact Barangay Scope Switcher (For Guests, Admins, Super Admins) */}
             {(!user || isAdmin) ? (
