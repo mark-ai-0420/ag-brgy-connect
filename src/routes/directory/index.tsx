@@ -641,7 +641,7 @@ function DirectoryRoute() {
               <Search className="h-8 w-8 text-muted-foreground" />
             </div>
             <div>
-              <h3 className="font-bold text-lg mb-1">No businesses found</h3>
+              <h2 className="font-bold text-lg mb-1">No businesses found</h2>
               <p className="text-muted-foreground text-sm max-w-sm mx-auto">
                 No matching businesses found for this filter in{' '}
                 {activeBarangayScope === 'daine1'

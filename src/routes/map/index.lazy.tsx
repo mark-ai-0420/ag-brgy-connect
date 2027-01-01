@@ -1363,9 +1363,9 @@ function MapRouteComponent() {
               <WifiOff className="h-5 w-5 animate-pulse" />
             </div>
             <div>
-              <h4 className="text-sm font-extrabold text-amber-900 dark:text-amber-100 flex items-center gap-2">
+              <h2 className="text-sm font-extrabold text-amber-900 dark:text-amber-100 flex items-center gap-2">
                 Offline Mode Active: Cached Emergency Shelters &amp; Purok Hotlines Ready
-              </h4>
+              </h2>
               <p className="text-xs text-amber-800/90 dark:text-amber-300/90 mt-0.5 leading-relaxed">
                 Map tiles cannot download without active internet. All evacuation capacities, Purok anchor coordinates, and emergency hotlines below remain 100% accessible offline.
               </p>
@@ -1756,9 +1756,9 @@ function MapRouteComponent() {
 
                   {/* Body Content */}
                   <div className="space-y-2">
-                    <h3 className="font-black text-base sm:text-lg text-foreground leading-snug">
+                    <h2 className="font-black text-base sm:text-lg text-foreground leading-snug">
                       {selectedSpot.name}
-                    </h3>
+                    </h2>
                     <p className="text-xs text-muted-foreground flex items-start gap-1.5">
                       <MapPin className="h-4 w-4 text-primary shrink-0 mt-0.5" />
                       <span>
@@ -1874,7 +1874,7 @@ function MapRouteComponent() {
                   <div className="p-3.5 bg-muted rounded-2xl w-14 h-14 mx-auto flex items-center justify-center shadow-xs">
                     <Search className="h-7 w-7 text-muted-foreground" />
                   </div>
-                  <h4 className="text-sm font-black">No spots matching your filter</h4>
+                  <h2 className="text-sm font-black">No spots matching your filter</h2>
                   <p className="text-xs text-muted-foreground leading-relaxed">
                     Try clearing your search query, switching barangay scopes, or selecting another category layer.
                   </p>
@@ -1955,9 +1955,9 @@ function MapRouteComponent() {
                       </div>
 
                       <div className="flex items-start justify-between gap-2 mb-1.5">
-                        <h3 className="font-black text-sm tracking-tight text-foreground leading-snug">
+                        <h2 className="font-black text-sm tracking-tight text-foreground leading-snug">
                           {spot.name}
-                        </h3>
+                        </h2>
                         <span className={`text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded border shrink-0 ${openStatus.badgeClass}`}>
                           {openStatus.label}
                         </span>
