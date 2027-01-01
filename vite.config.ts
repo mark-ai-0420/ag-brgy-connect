@@ -7,6 +7,13 @@ import viteReact from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { nitro } from 'nitro/vite'
 
+// Fixed policy for static files and server-function responses, which are not server-rendered
+// documents. It allows no inline scripts. Server-rendered HTML documents get a per-request
+// nonce policy from src/start.ts instead. Nitro applies route-rule headers after the app
+// responds, so '/**' must not set a CSP or it would overwrite the nonce policy.
+const STATIC_CSP =
+  "default-src 'self'; script-src 'self' https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https: wss:; frame-ancestors 'none';"
+
 const exerciseApi = process.env.VITE_SUPABASE_URL
 const exerciseOrigin = process.env.VITE_ONEINDANG_EXERCISE === '1' && exerciseApi &&
   /^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?\/?$/.test(exerciseApi) ? new URL(exerciseApi).origin : null
@@ -93,8 +100,6 @@ const config = defineConfig({
             'Referrer-Policy': 'strict-origin-when-cross-origin',
             'Permissions-Policy': 'camera=(), microphone=(), geolocation=(self)',
             'Strict-Transport-Security': 'max-age=31536000; includeSubDomains; preload',
-            'Content-Security-Policy':
-              "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https: wss:; frame-ancestors 'none';",
           },
         },
         ...(exerciseOrigin ? { '/oneindang/**': { headers: {
@@ -102,8 +107,20 @@ const config = defineConfig({
           'X-Robots-Tag': 'noindex, nofollow',
           'Content-Security-Policy': `default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ${exerciseOrigin}; frame-ancestors 'none'`,
         } } } : {}),
-        '/assets/**': { headers: { 'cache-control': 'public, max-age=31536000, immutable' } },
-        '/seed-images/**': { headers: { 'cache-control': 'public, max-age=31536000, immutable' } },
+        '/_serverFn/**': { headers: { 'Content-Security-Policy': STATIC_CSP } },
+        '/assets/**': { headers: { 'cache-control': 'public, max-age=31536000, immutable', 'Content-Security-Policy': STATIC_CSP } },
+        '/seed-images/**': { headers: { 'cache-control': 'public, max-age=31536000, immutable', 'Content-Security-Policy': STATIC_CSP } },
+        '/logo.jpg': { headers: { 'Content-Security-Policy': STATIC_CSP } },
+        '/manifest.json': { headers: { 'Content-Security-Policy': STATIC_CSP } },
+        '/og-image.png': { headers: { 'Content-Security-Policy': STATIC_CSP } },
+        '/robots.txt': { headers: { 'Content-Security-Policy': STATIC_CSP } },
+        '/sitemap.xml': { headers: { 'Content-Security-Policy': STATIC_CSP } },
+        '/sw.js': { headers: { 'Content-Security-Policy': STATIC_CSP } },
+        '/emergency-offline.html': { headers: { 'Content-Security-Policy': STATIC_CSP } },
+        '/oneindang-icon.svg': { headers: { 'Content-Security-Policy': STATIC_CSP } },
+        '/oneindang-manifest.webmanifest': { headers: { 'Content-Security-Policy': STATIC_CSP } },
+        '/oneindang-offline.html': { headers: { 'Content-Security-Policy': STATIC_CSP } },
+        '/oneindang-sw.js': { headers: { 'Content-Security-Policy': STATIC_CSP } },
       },
     }),
     tailwindcss(),
