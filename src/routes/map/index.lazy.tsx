@@ -1,6 +1,6 @@
 import { getManilaClockParts } from '#/lib/manila-time'
 import { createLazyFileRoute } from '@tanstack/react-router'
-import { useState, useEffect, useRef, useMemo, useCallback } from 'react'
+import { useState, useEffect, useRef, useMemo, useCallback, useId } from 'react'
 import 'leaflet/dist/leaflet.css'
 import {
   MapPin,
@@ -44,7 +44,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '#/com
 import { Button } from '#/components/ui/button'
 import { Badge } from '#/components/ui/badge'
 import { Input } from '#/components/ui/input'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '#/components/ui/tabs'
+import { Tabs, TabsList, TabsTrigger } from '#/components/ui/tabs'
 import { useBarangayScope, type BarangayScope } from '#/hooks/useBarangayScope'
 import { useTenant } from '#/lib/tenant/TenantContext'
 import { useNetworkStatus } from '#/hooks/useNetworkStatus'
@@ -872,6 +872,7 @@ function MapRouteComponent() {
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedSpotId, setSelectedSpotId] = useState<string | null>(null)
   const [activeTab, setActiveTab] = useState<'map' | 'list'>('map')
+  const mapTabsId = useId()
   const [isMobileDrawerExpanded, setIsMobileDrawerExpanded] = useState(false)
   const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null)
   const [isLocating, setIsLocating] = useState(false)
@@ -1596,23 +1597,26 @@ function MapRouteComponent() {
       <div className="block lg:hidden mb-4">
         <Tabs value={activeTab} onValueChange={(val) => setActiveTab(val as 'map' | 'list')}>
           <TabsList className="grid grid-cols-2 w-full h-12 p-1 bg-muted rounded-xl">
-            <TabsTrigger value="map" className="text-xs font-bold rounded-lg min-h-[40px] flex items-center gap-1.5">
+            <TabsTrigger value="map" id={mapTabsId + "-tab-map"} aria-controls={mapTabsId + "-panel-map"} className="text-xs font-bold rounded-lg min-h-[40px] flex items-center gap-1.5">
               <Compass className="h-3.5 w-3.5" />
               <span>GIS Map View</span>
             </TabsTrigger>
-            <TabsTrigger value="list" className="text-xs font-bold rounded-lg min-h-[40px] flex items-center gap-1.5">
+            <TabsTrigger value="list" id={mapTabsId + "-tab-list"} aria-controls={mapTabsId + "-panel-list"} className="text-xs font-bold rounded-lg min-h-[40px] flex items-center gap-1.5">
               <Layers className="h-3.5 w-3.5" />
               <span>Spot List ({filteredSpots.length})</span>
             </TabsTrigger>
           </TabsList>
-          <TabsContent value="map" className="sr-only" />
-          <TabsContent value="list" className="sr-only" />
         </Tabs>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Map Container Column */}
-        <div className={`lg:col-span-8 ${activeTab === 'list' ? 'hidden lg:block' : 'block'}`}>
+        <div
+          id={mapTabsId + "-panel-map"}
+          role="tabpanel"
+          aria-labelledby={mapTabsId + "-tab-map"}
+          className={`lg:col-span-8 ${activeTab === 'list' ? 'hidden lg:block' : 'block'}`}
+        >
           <Card className="overflow-hidden border shadow-md relative rounded-3xl">
             <CardHeader className="p-4 sm:p-5 bg-muted/30 border-b flex flex-row items-center justify-between gap-2">
               <div>
@@ -1843,7 +1847,12 @@ function MapRouteComponent() {
         </div>
 
         {/* Location List Panel Column (Responsive Side Panel on Desktop 1280px+) */}
-        <div className={`lg:col-span-4 ${activeTab === 'map' ? 'hidden lg:block' : 'block'}`}>
+        <div
+          id={mapTabsId + "-panel-list"}
+          role="tabpanel"
+          aria-labelledby={mapTabsId + "-tab-list"}
+          className={`lg:col-span-4 ${activeTab === 'map' ? 'hidden lg:block' : 'block'}`}
+        >
           <Card className="border shadow-md h-[640px] lg:h-[730px] flex flex-col rounded-3xl">
             <CardHeader className="p-4 sm:p-5 border-b bg-muted/30 shrink-0">
               <div className="flex items-center justify-between">
