@@ -16,7 +16,7 @@ import {
   CheckCircle2,
   Layers,
 } from 'lucide-react'
-import { format, parseISO } from 'date-fns'
+import { formatManilaDate } from '#/lib/manila-time'
 import { useState, useMemo } from 'react'
 
 import { createServerFn } from '@tanstack/react-start'
@@ -207,7 +207,7 @@ function AnnouncementCard({ item, highlighted = false }: { item: AnnouncementIte
         <div className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
           <CalendarDays className="h-3.5 w-3.5 text-primary/80 shrink-0" />
           <time dateTime={item.created_at}>
-            {format(parseISO(item.created_at), 'MMMM d, yyyy')}
+            {formatManilaDate(item.created_at)}
           </time>
         </div>
         <h2 className="text-lg font-black leading-snug tracking-tight line-clamp-2 text-foreground group-hover:text-primary transition-colors">

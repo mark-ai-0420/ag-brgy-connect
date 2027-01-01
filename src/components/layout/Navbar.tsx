@@ -162,22 +162,22 @@ export function NavBar() {
 
   return (
     <nav aria-label="Main Navigation" className="bg-[#0C2B64] dark:bg-[#07142E] text-white shadow-md sticky top-0 z-50 border-b border-white/10 backdrop-blur-md">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex justify-between items-center h-16 gap-4">
+      <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
+        <div className="flex justify-between items-center h-16 gap-2 sm:gap-4">
           
           {/* Left: Brand Logo */}
-          <div className="flex items-center gap-3 shrink-0">
-            <Link to="/" className="flex items-center gap-2.5 min-h-[44px] py-1 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-white/50 group">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 sm:shrink-0">
+            <Link to="/" className="flex items-center min-w-0 max-w-full gap-2 sm:gap-2.5 min-h-[44px] py-1 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-white/50 group">
               <img
                 src="/logo.jpg"
                 alt="BrgyConnect Logo"
                 width="36"
                 height="36"
-                className="h-9 w-9 rounded-full object-cover ring-2 ring-white/40 shadow-sm group-hover:scale-105 transition-transform"
+                className={`h-9 w-9 shrink-0 rounded-full object-cover ring-2 ring-white/40 shadow-sm group-hover:scale-105 transition-transform ${user ? 'max-[380px]:hidden' : ''}`}
               />
-              <div className="flex flex-col">
-                <span className="font-extrabold text-base leading-tight tracking-tight text-white">BrgyConnect</span>
-                <span className="text-xs text-white/80 font-medium leading-none tracking-wide">Barangay Daine &bull; Indang, Cavite</span>
+              <div className="flex min-w-0 flex-col">
+                <span className="max-sm:truncate font-extrabold text-base max-[360px]:text-sm leading-tight tracking-tight text-white">BrgyConnect</span>
+                <span className="max-sm:truncate text-xs text-white/80 font-medium leading-none tracking-wide">Barangay Daine &bull; Indang, Cavite</span>
               </div>
             </Link>
           </div>
@@ -434,7 +434,7 @@ export function NavBar() {
           </div>
 
           {/* Right Controls: Compact Scope Filter + Quick Search + Actions */}
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
             
             {/* Compact Barangay Scope Switcher (For Guests, Admins, Super Admins) */}
             {(!user || isAdmin) ? (
@@ -562,12 +562,12 @@ export function NavBar() {
                   aria-expanded={userMenuOpen}
                   aria-haspopup="true"
                   aria-label="User account menu"
-                  className="inline-flex items-center gap-1.5 min-h-[44px] px-2 py-1 rounded-xl hover:bg-white/10 transition-colors focus:outline-none focus:ring-2 focus:ring-white/30 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 min-h-[44px] px-2 max-[380px]:px-1.5 py-1 rounded-xl hover:bg-white/10 transition-colors focus:outline-none focus:ring-2 focus:ring-white/30 cursor-pointer"
                 >
                   <div className="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center text-xs font-bold text-white ring-2 ring-white/40 shadow-xs">
                     {userInitials}
                   </div>
-                  <ChevronDown className={`h-3 w-3 text-white/80 transition-transform duration-200 ${userMenuOpen ? 'rotate-180' : ''}`} />
+                  <ChevronDown className={`h-3 w-3 max-[380px]:hidden text-white/80 transition-transform duration-200 ${userMenuOpen ? 'rotate-180' : ''}`} />
                 </button>
 
                 {userMenuOpen && (

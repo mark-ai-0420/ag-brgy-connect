@@ -16,7 +16,14 @@ import {
   CheckCircle2,
   CalendarCheck2,
 } from 'lucide-react'
-import { format, parseISO, isPast, isFuture, isWithinInterval } from 'date-fns'
+import {
+  formatManilaDay,
+  formatManilaFullDate,
+  formatManilaMonthShort,
+  formatManilaTime,
+  formatManilaYear,
+  parseManilaDate,
+} from '#/lib/manila-time'
 import { useState, useMemo } from 'react'
 
 import { createServerFn } from '@tanstack/react-start'
@@ -159,8 +166,8 @@ type EventStatus = 'live' | 'upcoming' | 'concluded'
 function getEventStatus(startsAt: string, endsAt: string | null): EventStatus {
   try {
     const now = new Date()
-    const start = parseISO(startsAt)
-    const end = endsAt ? parseISO(endsAt) : new Date(start.getTime() + 4 * 60 * 60 * 1000)
+    const start = parseManilaDate(startsAt)
+    const end = endsAt ? parseManilaDate(endsAt) : new Date(start.getTime() + 4 * 60 * 60 * 1000)
 
     if (now >= start && now <= end) {
       return 'live'
@@ -179,12 +186,12 @@ function EventCard({ event }: { event: EventItem }) {
   const categoryStyle = EVENT_TYPE_COLORS[category] ?? EVENT_TYPE_COLORS.Other
   const status = getEventStatus(event.starts_at, event.ends_at)
 
-  const dateObj = event.starts_at ? parseISO(event.starts_at) : new Date()
-  const monthStr = format(dateObj, 'MMM').toUpperCase()
-  const dayStr = format(dateObj, 'dd')
-  const yearStr = format(dateObj, 'yyyy')
-  const timeStr = format(dateObj, 'h:mm a')
-  const formattedFullDate = format(dateObj, 'EEEE, MMMM d, yyyy')
+  const dateObj = event.starts_at || new Date()
+  const monthStr = formatManilaMonthShort(dateObj).toUpperCase()
+  const dayStr = formatManilaDay(dateObj, true)
+  const yearStr = formatManilaYear(dateObj)
+  const timeStr = formatManilaTime(dateObj)
+  const formattedFullDate = formatManilaFullDate(dateObj)
 
   // Map destination link
   const mapSearchQuery = encodeURIComponent(

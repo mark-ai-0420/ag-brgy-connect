@@ -23,7 +23,7 @@ import {
   FileCheck2,
   Clock,
 } from 'lucide-react'
-import { format, parseISO } from 'date-fns'
+import { formatManilaLongDateTime } from '#/lib/manila-time'
 import { useState, useMemo } from 'react'
 import { toast } from 'sonner'
 
@@ -370,7 +370,7 @@ function VerifyRoute() {
                       <Calendar className="h-3 w-3 text-primary" /> Date Issued / Recorded
                     </span>
                     <p className="text-xs font-mono font-bold text-foreground">
-                      {format(new Date(request.created_at), 'MMMM d, yyyy • h:mm a')}
+                      {formatManilaLongDateTime(request.created_at)}
                     </p>
                   </div>
 

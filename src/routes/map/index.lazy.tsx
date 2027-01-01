@@ -1,3 +1,4 @@
+import { getManilaClockParts } from '#/lib/manila-time'
 import { createLazyFileRoute } from '@tanstack/react-router'
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import 'leaflet/dist/leaflet.css'
@@ -162,9 +163,8 @@ export function computeOpenStatus(hours?: string): OpenStatusResult {
     }
   }
 
-  const now = new Date()
-  const currentDay = now.getDay() // 0 = Sun, 1 = Mon, ..., 6 = Sat
-  const currentMinutes = now.getHours() * 60 + now.getMinutes()
+  const { dayOfWeek: currentDay, hour, minute } = getManilaClockParts()
+  const currentMinutes = hour * 60 + minute
 
   // Check day applicability
   let isTodayApplicable = true

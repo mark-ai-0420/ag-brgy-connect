@@ -1,8 +1,9 @@
+import { getManilaYear } from '#/lib/manila-time'
 import { Link } from '@tanstack/react-router'
 import { ShieldAlert, FileText, PhoneCall, MapPin, ExternalLink, Globe } from 'lucide-react'
 
 export function Footer() {
-  const currentYear = new Date().getFullYear()
+  const currentYear = getManilaYear()
 
   return (
     <footer className="bg-card text-card-foreground border-t border-border mt-auto">
